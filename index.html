@@ -755,7 +755,7 @@
   <!-- ================= CLIPS ================= -->
   <section id="clips" class="view">
     <h2><span class="step">記錄</span>留言記錄</h2>
-    <p class="sub">開頁已經自動同步，仲會喺背景 download 晒 Drive 全部片段落呢部機，合併嗰陣唔使再等載入。逐段播返嚟檢查，揀邊啲入合併版，用「上移／下移」排次序。刪走片段要入工作人員密碼，入啱先會連 Drive 嗰份一齊刪。</p>
+    <p class="sub">開頁已經自動同步，仲會喺背景 download 晒 Drive 全部片段落呢部機，合併嗰陣唔使再等載入。逐段播返嚟檢查，揀邊啲入合併版，用「上移／下移」排次序。刪走片段要入工作人員密碼，入啱先會連 Drive 嗰份一齊刪；刪完會再查 Drive 清單，確認真係冇咗先當刪好，Drive 嗰份仲喺度就會自動再刪，唔會同步返入嚟。</p>
     <div class="back-row">
       <button type="button" class="btn btn-outline" data-goto="home">← 首頁</button>
       <button type="button" class="btn btn-outline" data-goto="booth">返去錄留言</button>
@@ -965,7 +965,7 @@
   var likelyNativePrimary=isTouchDevice &&
     (policyBlocked || (isApple && (isEmbedded||isAppsScriptHosted)));
   var nativePrimary=false, reviewClip=null, reviewMode="", reviewUrl="";
-  var deletedClipIds={}, deletedFilenames={};
+  var deletedClipIds={}, deletedFilenames={}, deletedFileIds={}, pendingDriveDeletes={};
 
   var prompts=[
     "贈一句俾團契嘅祝福啦！",
@@ -1650,9 +1650,12 @@
       driveVerified=true; driveVersion=data.version||0; updateDriveUI();
       var st2=$("driveStatus");
       if(driveVersion>=3){
-        st2.classList.remove("bad");
+        st2.classList.toggle("bad",driveVersion<7);
         st2.innerHTML="<strong>Google Drive 已自動連接（接口 v"+driveVersion+(driveVersion>=5?"，撳 link 即開＋分段上載":"，分段上載")+"）</strong> · 保留留言就會自動上載去「"+
-          escapeHtml(data.folder||"團慶留言")+"」資料夾";
+          escapeHtml(data.folder||"團慶留言")+"」資料夾"+
+          (driveVersion<7
+            ? "。<strong>留意：接口未更新到 v7，冇刪除功能，喺呢頁刪片 Drive 嗰份會留底，refresh／另一部機同步會出返嚟；更新 Apps Script code 再重新部署「新版本」先刪得走 Drive 嗰份。</strong>"
+            : "");
       }else{
         st2.classList.add("bad");
         st2.innerHTML="<strong>Google Drive 連到，但接口仲係舊版（冇 v3 版本號），上載會失敗。</strong>"+
@@ -1830,11 +1833,17 @@
       return Promise.reject(new Error("段片係空嘅（0 byte），上載唔到；重新錄過一段"));
     }
     return handshakeDrive().then(function(){
+      if(meta.shouldAbort&&meta.shouldAbort()){
+        var abortErr=new Error("deleted"); abortErr.aborted=true; throw abortErr;
+      }
       var total=Math.max(1,Math.ceil(blob.size/DRIVE_CHUNK_BYTES));
       /* uploadId 跟住片段同大小：重試嗰陣分段覆寫返同一批暫存檔，唔會越積越多 */
       var uploadId=String(meta.uploadId||meta.clipId||("up-"+Date.now().toString(36)))
         .replace(/[^A-Za-z0-9_-]/g,"_")+"-"+blob.size;
       function sendChunk(i){
+        if(meta.shouldAbort&&meta.shouldAbort()){
+          var chunkAbort=new Error("deleted"); chunkAbort.aborted=true; throw chunkAbort;
+        }
         var slice=blob.slice(i*DRIVE_CHUNK_BYTES,
           Math.min(blob.size,(i+1)*DRIVE_CHUNK_BYTES));
         return blobToBase64(slice).then(function(base64){
@@ -1854,6 +1863,9 @@
         return chain;
       }
       function assemble(attempt){
+        if(meta.shouldAbort&&meta.shouldAbort()){
+          var asmAbort=new Error("deleted"); asmAbort.aborted=true; throw asmAbort;
+        }
         var payload={action:"assemble",uploadId:uploadId,total:total,size:blob.size};
         Object.keys(base).forEach(function(k){ payload[k]=base[k]; });
         return postJsonToDrive(payload,
@@ -1870,6 +1882,10 @@
       var all=[];
       for(var i=0;i<total;i++) all.push(i);
       return sendAll(all).then(function(){ return assemble(0); });
+    }).catch(function(err){
+      /* 片段刪走咗就停上載，唔好砌檔案入 Drive 留底 */
+      if(err&&err.aborted) return {aborted:true,confirmed:false,data:null};
+      throw err;
     });
   }
   function updateClipBadge(clip){
@@ -1959,6 +1975,7 @@
   }
   function uploadClip(clip,force){
     ensureUploadMeta(clip);
+    if(clip.deleted) return Promise.resolve(false);
     if(!driveEndpoint){
       clip.driveStatus="not-set"; renderClips();
       return Promise.resolve(false);
@@ -2057,7 +2074,8 @@
       tag:clip.tag||"",
       prompt:clip.prompt||"",
       duration:clip.duration||0,
-      timestamp:clip.recordedAt||new Date().toISOString()
+      timestamp:clip.recordedAt||new Date().toISOString(),
+      shouldAbort:function(){ return !!clip.deleted; }
     },function(done,total){
       clip.uploadProgress="上載中 "+done+"/"+total+" 段";
       clip.uploadProgressAt=Date.now();
@@ -2065,6 +2083,12 @@
       updateReviewUpload();
     }).then(function(result){
       clip.uploadProgress="";
+      if(result.aborted){
+        /* 刪走咗：停咗上載、冇砌檔案入 Drive，唔好標上載成功／待確認 */
+        clip.driveStatus="deleted";
+        renderClips();
+        return false;
+      }
       if(result.confirmed){
         clip.driveStatus="uploaded";
         if(result.data && result.data.fileId) clip.remoteFileId=result.data.fileId;
@@ -2151,10 +2175,17 @@
     if(!opts.background) setSyncStatus("同步緊 Drive 全部留言…");
     return getJsonFromDrive({action:"list"},30000,true).then(function(data){
       if(!data||!data.ok) throw new Error(data&&data.error?data.error:"Drive 回覆唔正確");
-      var added=0, changed=false;
+      var added=0, changed=false, hiddenDeleted=0;
       (data.clips||[]).forEach(function(rc){
-        /* 主持刪走重錄嗰段，唔好俾同步由 Drive 帶返入嚟 */
-        if(deletedClipIds[rc.clipId]||deletedFilenames[rc.filename]) return;
+        /* 已入 Drive 垃圾桶嘅唔好顯示；已刪除但 Drive 嗰份仲喺度嘅，
+           唔好帶返入嚟，仲要自動再叫接口刪，唔好淨係擋住就算 */
+        if(rc.trashed||rc.isTrashed) return;
+        if(deletedClipIds[rc.clipId]||deletedFilenames[rc.filename]||
+           deletedFileIds[rc.fileId]){
+          hiddenDeleted++;
+          noteDeletedStillInDrive(rc);
+          return;
+        }
         var existing=null;
         clips.forEach(function(c){
           if(!existing && c.clipId && rc.clipId && c.clipId===rc.clipId) existing=c;
@@ -2195,10 +2226,12 @@
       queuePreloadAll();
       var notYet=clips.filter(function(c){ return c.driveStatus!=="uploaded"; }).length;
       if(opts.background&&!added){ updatePreloadUI(); return true; }
-      setSyncStatus("<strong>同步完成：</strong>Drive「團慶留言」有 "+(data.clips||[]).length+
+      setSyncStatus("<strong>同步完成：</strong>Drive「團慶留言」有 "+
+        ((data.clips||[]).length-hiddenDeleted)+
         " 段，呢頁而家顯示 "+clips.length+" 段"+
         (added?"（啱啱同步多咗 "+added+" 段）":"")+
-        (notYet?"，其中 "+notYet+" 段未上載成功，要重試":"，全部已經喺 Drive")+"。");
+        (notYet?"，其中 "+notYet+" 段未上載成功，要重試":"，全部已經喺 Drive")+
+        (hiddenDeleted?"；另有 "+hiddenDeleted+" 段已刪除但 Drive 嗰份未刪走，自動再刪緊，唔會喺呢頁出返嚟":"")+"。");
       return true;
     }).catch(function(err){
       driveVerified=false;
@@ -2717,36 +2750,146 @@
     });
   });
 
-  /* 刪走已保留片段：呢頁即刻刪，Drive 嗰份等上載完再叫接口刪（v7 先有），
-     刪唔到就講明要手動刪，唔好扮刪咗；同步嗰邊有墓碑擋住，唔會帶返入嚟 */
+  /* 刪走已保留片段：呢頁即刻刪，Drive 嗰份都要真係刪走，唔係同步會帶返入嚟。
+     以前淨係送一次 delete 請求就當刪咗：請求遺失、上載遲過刪除先砌好檔案、
+     或者接口未更新，都會令 Drive 留底，refresh／另一部機同步就出返嚟。
+     而家刪完會再查 Drive 清單，確認真係冇咗先當成功；仲喺度就自動再刪，
+     之後每次背景同步見到佢仲喺 Drive，都會再叫接口刪，直到刪走為止。
+     同步嗰邊有墓碑（clipId／檔名／fileId）擋住，呢頁點都唔會帶返入嚟。 */
+  function driveDeleteFailReason(){
+    if(driveVersion && driveVersion<7){
+      return "Drive 接口仲係 v"+driveVersion+"，未有刪除功能（要 v7）；"+
+        "請更新 Apps Script code 再重新部署「新版本」，唔係 Drive 嗰份會一直留底，"+
+        "refresh 或者另一部機同步就會出返嚟";
+    }
+    return "網絡問題，或者接口未更新到 v7";
+  }
+  function deletedRecordFor(clipId,filename,fileId,name){
+    var key=clipId||filename||fileId||"";
+    var rec=pendingDriveDeletes[key];
+    if(!rec){
+      rec={key:key,clipId:clipId||"",filename:filename||"",fileId:fileId||"",
+           name:name||"",attempts:0,lastTry:0,inFlight:false,callbacks:null,
+           notifiedFail:false};
+      pendingDriveDeletes[key]=rec;
+    }
+    if(clipId) rec.clipId=clipId;
+    if(filename) rec.filename=filename;
+    if(fileId) rec.fileId=fileId;
+    if(name) rec.name=name;
+    return rec;
+  }
+  function remoteMatchesDeleted(rc,rec){
+    return !!((rec.clipId&&rc.clipId===rec.clipId)||
+              (rec.filename&&rc.filename===rec.filename)||
+              (rec.fileId&&rc.fileId===rec.fileId));
+  }
+  function sendDriveDelete(rec,useGet){
+    var payload={action:"delete",clipId:rec.clipId,
+                 filename:rec.filename,fileId:rec.fileId||""};
+    var sent=useGet
+      ? getJsonFromDrive(payload,30000,true)
+      : postJsonToDrive(payload,60000);
+    /* 送唔送到、回覆讀唔讀到都唔作準，之後查清單確認先作準 */
+    return sent.then(function(){},function(){});
+  }
+  function verifyGoneFromDrive(rec){
+    return new Promise(function(resolve){ setTimeout(resolve,2500); })
+      .then(function(){ return getJsonFromDrive({action:"list"},30000,true); })
+      .then(function(data){
+        if(!data||!data.ok) return false;
+        if(data.version) driveVersion=data.version;
+        var still=null;
+        (data.clips||[]).forEach(function(rc){
+          if(rc.trashed||rc.isTrashed) return;
+          if(remoteMatchesDeleted(rc,rec)) still=rc;
+        });
+        if(still){
+          /* 學返最新 fileId／檔名，下次刪除用啱嗰份 */
+          if(still.fileId){ rec.fileId=still.fileId; deletedFileIds[still.fileId]=true; }
+          if(still.filename){ rec.filename=still.filename; deletedFilenames[still.filename]=true; }
+          if(still.clipId){ rec.clipId=still.clipId; deletedClipIds[still.clipId]=true; }
+          return false;
+        }
+        return true;
+      }).catch(function(){ return false; });
+  }
+  function runDriveDelete(rec){
+    if(rec.inFlight||!driveEndpoint) return;
+    rec.inFlight=true;
+    var cycles=0;
+    function finish(ok){
+      rec.inFlight=false;
+      if(ok){
+        delete pendingDriveDeletes[rec.key];
+        if(rec.callbacks&&rec.callbacks.onDone) rec.callbacks.onDone();
+        rec.callbacks=null;
+      }else if(!rec.notifiedFail){
+        rec.notifiedFail=true;
+        if(rec.callbacks&&rec.callbacks.onFail) rec.callbacks.onFail();
+        else if(!pending && !reviewClip && !recording){
+          boothStatus.innerHTML="<strong>呢段已喺呢頁刪走，合併唔會入。</strong>"+
+            "但 Drive 入面嗰份暫時刪唔到（"+driveDeleteFailReason()+"）。"+
+            "開住呢頁會自動再刪，唔會喺呢頁出返嚟；趕住清就去 Drive「團慶留言」"+
+            "資料夾手動刪走「"+escapeHtml(rec.filename||"")+"」，唔好俾另一部機同步返入嚟。";
+        }
+      }
+    }
+    function cycle(){
+      cycles++; rec.attempts++; rec.lastTry=Date.now();
+      /* 第一次用 POST（接口正式路），之後輪住試 GET，
+         防其中一條路俾瀏覽器或者接口擋住 */
+      sendDriveDelete(rec,cycles%2===0)
+        .then(function(){ return verifyGoneFromDrive(rec); })
+        .then(function(gone){
+          if(gone){ finish(true); return; }
+          if(cycles<3) setTimeout(cycle,cycles===1?3000:8000);
+          else finish(false);
+        });
+    }
+    cycle();
+  }
+  /* 背景同步見到已刪除片段仲喺 Drive：自動再刪，唔好淨係擋住就算。
+     至少隔 20 秒先再試，總共最多試 30 次，唔好無限轟接口。 */
+  function noteDeletedStillInDrive(rc){
+    var rec=deletedRecordFor(rc.clipId,rc.filename,rc.fileId,rc.name);
+    if(rec.inFlight||rec.attempts>=30) return;
+    if(Date.now()-rec.lastTry<20000) return;
+    runDriveDelete(rec);
+  }
   function requestDriveDelete(clip,callbacks){
     callbacks=callbacks||{};
+    /* 從來冇上載過 Drive 嘅，唔使叫接口，呢頁刪咗就完 */
+    var neverInDrive=!clip.remoteFileId && !clip.uploadInFlight &&
+      clip.driveStatus==="not-set";
+    if(neverInDrive){
+      if(callbacks.onDone) callbacks.onDone();
+      return;
+    }
     if(!driveEndpoint){
       if(callbacks.onFail) callbacks.onFail();
       return;
     }
+    var rec=deletedRecordFor(clip.clipId,clip.uploadFilename,
+                             clip.remoteFileId,clip.name);
+    rec.callbacks=callbacks;
+    /* 等上載完（或者俾刪除停咗）先刪，費事檔案遲過刪除先砌好入 Drive */
     var wait=clip.uploadPromise
       ? clip.uploadPromise.then(function(){},function(){})
       : Promise.resolve();
     wait.then(function(){
-      return postJsonToDrive({
-        action:"delete", clipId:clip.clipId,
-        filename:clip.uploadFilename, fileId:clip.remoteFileId||""
-      },60000);
-    }).then(function(result){
-      if(result && result.confirmed===false) throw new Error("unconfirmed");
-      if(callbacks.onDone) callbacks.onDone();
-    }).catch(function(){
-      if(callbacks.onFail){ callbacks.onFail(); return; }
-      if(!pending && !reviewClip && !recording){
-        boothStatus.innerHTML="<strong>呢段已喺呢頁刪走，合併唔會入。</strong>但 Drive 入面嗰份刪唔到（接口未更新 v7，或者網絡問題）；去 Drive「團慶留言」資料夾手動刪走「"+escapeHtml(clip.uploadFilename||"")+"」，唔好俾另一部機同步返入嚟。";
+      if(clip.remoteFileId){
+        rec.fileId=clip.remoteFileId;
+        deletedFileIds[clip.remoteFileId]=true;
       }
+      runDriveDelete(rec);
     });
   }
   function deleteKeptClip(clip,callbacks){
     clip.deleted=true;
     if(clip.clipId) deletedClipIds[clip.clipId]=true;
     if(clip.uploadFilename) deletedFilenames[clip.uploadFilename]=true;
+    if(clip.remoteFileId) deletedFileIds[clip.remoteFileId]=true;
     if(clip.autoRetryTimer){ clearTimeout(clip.autoRetryTimer); clip.autoRetryTimer=null; }
     var qi=preloadQueue.indexOf(clip);
     if(qi>-1) preloadQueue.splice(qi,1);
@@ -3010,18 +3153,16 @@
           function(){
             if(clips.indexOf(clip)===-1) return;
             if(reviewClip===clip){ hideReview(); reviewClip=null; reviewMode=""; }
-            var wasInDrive=!!(clip.remoteFileId||clip.driveStatus==="uploaded"||
-              clip.driveStatus==="uploading"||clip.driveStatus==="queued"||
-              clip.driveStatus==="unconfirmed");
+            var wasInDrive=!!clip.remoteFileId||clip.driveStatus!=="not-set";
             deleteKeptClip(clip,{
               onDone:function(){
                 setSyncStatus(wasInDrive
-                  ? "<strong>已刪走「"+escapeHtml(clip.name)+"」。</strong>Drive 嗰份都刪咗，同步唔會帶返入嚟。"
+                  ? "<strong>已刪走「"+escapeHtml(clip.name)+"」。</strong>Drive 嗰份都刪咗，查過清單確認冇咗，同步唔會帶返入嚟。"
                   : "<strong>已刪走「"+escapeHtml(clip.name)+"」。</strong>呢段未上載去 Drive，唔使再做任何嘢。");
               },
               onFail:function(){
                 setSyncStatus(wasInDrive
-                  ? "<strong>已喺呢頁刪走「"+escapeHtml(clip.name)+"」，合併唔會入。</strong>但 Drive 嗰份刪唔到（網絡問題，或者接口未更新）；去 Drive「團慶留言」資料夾手動刪走「"+escapeHtml(clip.uploadFilename||"")+"」，唔好俾另一部機同步返入嚟。"
+                  ? "<strong>已喺呢頁刪走「"+escapeHtml(clip.name)+"」，合併唔會入。</strong>但 Drive 嗰份暫時刪唔到（"+driveDeleteFailReason()+"）。開住呢頁會自動再刪，唔會喺呢頁出返嚟；趕住清就去 Drive「團慶留言」資料夾手動刪走「"+escapeHtml(clip.uploadFilename||"")+"」，唔好俾另一部機同步返入嚟。"
                   : "<strong>已刪走「"+escapeHtml(clip.name)+"」。</strong>呢段未上載去 Drive，唔使再做任何嘢。");
               }
             });
