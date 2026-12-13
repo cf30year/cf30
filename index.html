@@ -350,11 +350,12 @@
   }
   .hero p.lead{margin:0 auto;color:var(--muted);max-width:36em;font-size:1rem}
   .cal-banner{
-    display:flex;align-items:center;justify-content:center;gap:clamp(14px,5vw,54px);flex-wrap:wrap;
+    display:flex;align-items:center;justify-content:center;gap:clamp(10px,3vw,34px);flex-wrap:wrap;
     background:var(--red);color:#fffaf0;border:2px solid var(--rule);border-top:0;
-    padding:9px 16px;font-weight:900;letter-spacing:.22em;
+    padding:9px 16px;font-weight:900;letter-spacing:.08em;
+    font-size:clamp(.92rem,2.6vw,1.08rem);text-align:center;line-height:1.35;
   }
-  .cal-banner .big{font-family:"Noto Serif TC",serif;font-size:1.5rem;letter-spacing:.3em}
+  .cal-banner .big{font-family:"Noto Serif TC",serif;font-size:clamp(1.25rem,4vw,1.5rem);letter-spacing:.18em}
   .cal-info{
     display:grid;grid-template-columns:1fr 1.4fr 1fr;border:2px solid var(--rule);border-top:0;
     background:var(--paper);text-align:center;
@@ -540,9 +541,9 @@
       <p class="hero-sub">三十週年 · 留言機</p>
     </div>
     <div class="cal-banner">
-      <span>WEDNESDAY</span>
+      <span>丙午年 十一月十五日</span>
       <span class="big">星期三</span>
-      <span>十二月廿三</span>
+      <span>主曆 2026年12月23日</span>
     </div>
   </div>
 </header>
@@ -3244,8 +3245,16 @@
     var bh=m*0.095, by=H-m*0.045-bh;
     ctx.fillStyle="#c1272d"; ctx.fillRect(m*0.045,by,W-m*0.09,bh);
     ctx.fillStyle="#fffaf0";
-    ctx.font="900 "+Math.round(m*0.04)+"px 'Noto Sans TC',sans-serif";
-    ctx.fillText("WEDNESDAY　星期三　十二月廿三",W/2,by+bh/2);
+    var bannerText="丙午年 十一月十五日　星期三　主曆 2026年12月23日";
+    var bannerSize=Math.round(m*0.04);
+    ctx.font="900 "+bannerSize+"px 'Noto Sans TC',sans-serif";
+    var bannerMax=(W-m*0.09)*0.94;
+    var bannerWidth=ctx.measureText(bannerText).width;
+    if(bannerWidth>bannerMax){
+      bannerSize=Math.max(12,Math.floor(bannerSize*bannerMax/bannerWidth));
+      ctx.font="900 "+bannerSize+"px 'Noto Sans TC',sans-serif";
+    }
+    ctx.fillText(bannerText,W/2,by+bh/2);
   }
   /* 每段片底部字幕：段數、分享問題、參加者個名。
      問題一定顯示（睇片嘅人要知佢答緊邊條），個名就跟「顯示個名」開關。 */
