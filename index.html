@@ -686,7 +686,7 @@
       <label class="btn btn-outline" for="backupInput" style="cursor:pointer">匯入備份包</label>
       <input type="file" id="backupInput" accept=".zip,application/zip" class="hidden">
     </div>
-    <p class="native-hint" style="margin:0 0 14px">主要備份係 Google Drive：每段會標明「已上載 Drive／上載中／上載失敗」。下載備份包只係後備，入面有全部片段連個名同分享問題，refresh 或者換部機之後匯入返就照樣合併到。</p>
+    <p class="native-hint" style="margin:0 0 14px">主要備份係 Google Drive：每段會標明「已上載 Drive／上載中／上載失敗」。上載唔使逐段排隊——最多四段同時上載去 Drive（iPad／電話三段），一段慢都唔會擋住其他段；多過上限嗰啲會自動跟住上。下載備份包只係後備，入面有全部片段連個名同分享問題，refresh 或者換部機之後匯入返就照樣合併到。</p>
     <p class="summary-line" id="clipSummary">而家有 0 段留言。</p>
     <p class="status" id="syncStatus" aria-live="polite">開頁會自動同步 Drive：兩部 iPad 錄嘅留言，呢度全部見到，片段仲會背景 download 晒落呢部機。</p>
     <div id="preloadBox">
@@ -806,7 +806,7 @@
           <li>之後改咗 code 或者存取權，要去 Apps Script「部署」→「管理部署作業」→ 鉛筆圖示 →「版本」揀「新版本」→「部署」，改動先會生效，URL 唔會變。淨係儲存 code 係唔夠嘅。</li>
           <li><strong>試錄一段</strong>：入名，撳大掣開相機錄，講完撳「使用影片」，段片會自動返嚟呢頁、自動上載，唔使撳保留。然後去你 Drive 睇吓「團慶留言」資料夾入面係咪真係多咗段片。見到先算成功。</li>
           <li>第二部 iPad／手機開同一條 link，入「留言記錄」版：應該自動同步到第一部機錄嗰段，撳「載入呢段播放」播得到。兩邊都見到晒，先算雙向同步成功。</li>
-          <li>同步要網絡。冇網絡嗰陣照錄得，片段會排隊等上載，返到有網絡撳「重試上載」或者等佢自動重試；未上載成功之前唔好 refresh 嗰頁。</li>
+          <li>同步要網絡。冇網絡嗰陣照錄得，片段會留喺呢頁等上載，返到有網絡撳「重試上載」或者等佢自動重試，幾段同時上載、唔使逐段排隊；未上載成功之前唔好 refresh 嗰頁。</li>
         </ol>
         <p><strong>開頁自動 download 晒啲片：</strong>唔使撳任何掣。開呢頁之後，佢會自動同步 Drive 清單，再喺背景逐段 download 晒全部留言落呢部機（幾段同時載），新留言上載咗去 Drive，開住頁嗰陣每分鐘左右會自動同步埋、download 埋。進度喺首頁、「留言記錄」同「合併」版都睇到，顯示已載幾多段、幾多 MB。載晒之後撳合併即刻開始，唔使再等載入。錄緊影或者上載緊嗰陣預載唔會停，只係減慢到一段一段載，唔同錄影同上載爭太多網絡；錄完／上載完自動加速返。留意片段係載入呢一頁入面，refresh 或者閂頁就要重新載過，所以合併嗰部機最好一早開定頁、插住電、唔好俾佢瞓覺，等佢慢慢載晒先合併。</p>
         <p>留意：有呢條 URL 嘅人就可以上載、睇同下載「團慶留言」資料夾入面嘅片段，所以唔好公開分享條 URL 或者帶設定嘅書籤，只俾 booth 主持人用。片段係存喺你自己個 Drive，唔係存喺呢頁或者部 iPad 度。活動完咗想停用，去 Apps Script 部署管理度封存嗰個部署就得。</p>
@@ -816,7 +816,7 @@
           <li>出「上載 Drive 失敗（Exception: 無法將字串解碼）」：舊頁將成段片一次過送就會咁，0.6 MB 都會爆，唔係檔案太大先出事。用最新版頁（所有檔案一律分段）撳「重試上載 Drive」；失敗嗰段如果仲喺舊頁，先喺舊頁撳「下載備份呢段（後備）」存低，開新版頁用「加入已有影片／錄音檔案」加返入嚟，再撳嗰段嘅「重試上載 Drive」，就會分段上載。同時望錄影版底行接口版本，唔係 v6／v7 就跟上面步驟更新部署，仲要對清楚部署 URL 開頭係 AKfycbzK3fuk…，改錯部署係唔會生效嘅。唔好 refresh 有嗰段片嗰頁。另外手機相機唔好用 4K 錄，設定 → 相機 → 錄影揀 1080p 30fps 就夠，檔案細好多、上載快好多。</li>
           <li>去錄影版望底嗰行 Drive 狀態，撳一下重新測試連線；同時檢查部機上唔上到網。</li>
           <li>仲係連唔到，多數係部署用錯帳戶或者存取權唔係「任何人」，用個人 Gmail 跟上面步驟重新部署（或者改部署存取權再出新版本），再更新內置 link。</li>
-          <li>片段卡住「排隊等上載」好耐唔郁：新版頁面保留嗰刻就會自動開始上載，失敗會自動重試，唔使撳掣；排隊超過兩分鐘冇郁，頁面會自己強制重送。如果係舊版頁面卡住嗰段，<strong>唔好 refresh、唔好閂頁</strong>（段片只喺嗰一頁入面），就喺嗰頁去「留言記錄」撳嗰段嘅「強制重試上載 Drive」，等佢變「已上載 Drive」、去 Drive 資料夾親眼見到段片，先好 refresh 換新版。重試用返同一個檔名，Drive 唔會重複出兩份。</li>
+          <li>片段卡住「等緊上載」好耐唔郁：新版頁面保留嗰刻就會自動開始上載，最多四段同時上載（iPad／電話三段），唔使等上一段完先開始下一段；如果同時上載嘅段數已經滿咗，後面嗰啲要等有段上載完先自動補上，呢個係正常。失敗會自動重試，唔使撳掣；上載緊但耐冇進度，頁面會自己強制重送。如果係舊版頁面卡住嗰段，<strong>唔好 refresh、唔好閂頁</strong>（段片只喺嗰一頁入面），就喺嗰頁去「留言記錄」撳嗰段嘅「強制重試上載 Drive」，等佢變「已上載 Drive」、去 Drive 資料夾親眼見到段片，先好 refresh 換新版。重試用返同一個檔名，Drive 唔會重複出兩份。</li>
           <li>點都上唔到嗰陣，先撳「下載全部備份包（後備）」保住片段，搞掂部署之後匯入返再重試上載。</li>
         </ol>
         <div class="btn-row" style="margin:12px 0">
@@ -1407,7 +1407,8 @@ function output_(obj, callback) {
       recStart=0, recTimer=null, pending=null, clips=[], clipSeq=0,
       merging=false, mergeCancelled=false, wakeLock=null,
       audioCtx=null, mergeSource=null, finalUrl=null, finalBlob=null, finalFilename="",
-      driveEndpoint="", driveVerified=false, driveVersion=0, syncing=false, uploadChain=Promise.resolve(),
+      driveEndpoint="", driveVerified=false, driveVersion=0, syncing=false,
+      uploadQueue=[], uploadActive=0, handshakePromise=null,
       DEFAULT_DRIVE_ENDPOINT="https://script.google.com/macros/s/AKfycbzK3fukz6eB0mZmkclaRiQpE985QBi3s4j970krBF1ffPUGlD_U27s3lKhHrsoubzaguw/exec",
       deviceId="dev-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8),
       monitorCtx=null, monitorSource=null, monitorAnalyser=null, monitorRaf=null,
@@ -2028,9 +2029,12 @@ function output_(obj, callback) {
     switch(clip.driveStatus){
       case "uploaded": return "已上載 Drive";
       case "uploading": return "上載 Drive 中…"+(clip.uploadProgress?"（"+clip.uploadProgress+"）":"");
-      case "queued": return clips.some(function(c){ return c!==clip&&c.driveStatus==="uploading"; })
-        ? "排隊等上載 Drive（等緊上一段，之後自動開始）"
-        : "排隊等上載 Drive（即將自動開始）";
+      case "queued": {
+        var uploadingNow=clips.filter(function(c){ return c!==clip&&c.driveStatus==="uploading"; }).length;
+        return uploadingNow>=uploadConcurrency()
+          ? "等緊上載 Drive（而家同時上載緊 "+uploadingNow+" 段，輪到會自動開始）"
+          : "等緊上載 Drive（即將自動開始，唔使等其他段）";
+      }
       case "failed": return clip.autoRetryTimer
         ? "上載 Drive 失敗，自動重試緊…（唔使撳掣，唔好 refresh）"
         : "上載 Drive 失敗";
@@ -2265,7 +2269,9 @@ function output_(obj, callback) {
      避開 + 俾表單式編碼變空格整壞。 */
   var DRIVE_CHUNK_BYTES=196608;
   function handshakeDrive(){
-    return getJsonFromDrive({action:"ping"},25000,true).then(function(data){
+    /* 幾段同時上載嗰陣共用同一次 ping，唔好一段 ping 一次塞住接口 */
+    if(handshakePromise) return handshakePromise;
+    handshakePromise=getJsonFromDrive({action:"ping"},25000,true).then(function(data){
       if(!data||!data.ok) throw new Error(data&&data.error?data.error:"Drive 回覆唔正確");
       driveVerified=true; driveVersion=data.version||0;
       if(driveVersion<3){
@@ -2277,7 +2283,9 @@ function output_(obj, callback) {
         throw oldErr;
       }
       return driveVersion;
-    });
+    }).then(function(v){ handshakePromise=null; return v; },
+            function(err){ handshakePromise=null; throw err; });
+    return handshakePromise;
   }
   function postChunkWithRetry(payload,attempt){
     return postJsonToDrive(payload,60000).catch(function(err){
@@ -2392,37 +2400,79 @@ function output_(obj, callback) {
       return jsonpGet(url,timeoutMs);
     });
   }
-  function uploadClip(clip,force,keepChain){
+  /* 同時上載：唔再一條鏈逐段排隊等上一段完先開始下一段。
+     最多四段一齊上載（觸控機三段，唔好塞爆 iPad 網絡同 Apps Script），
+     一段慢或者卡住都唔會擋住其他段；超過上限嗰啲先等，
+     有段上載完就即刻自動補上。平時 booth 錄一段上載一段，
+     基本上段段都即刻開始，唔使排隊。 */
+  function uploadConcurrency(){ return isTouchDevice?3:4; }
+  function pumpUploads(){
+    while(uploadActive<uploadConcurrency()&&uploadQueue.length){
+      var clip=uploadQueue.shift();
+      clip.uploadQueued=false;
+      if(clip.deleted||clip.driveStatus==="uploaded"||!clip.blob){
+        clip.uploadInFlight=false;
+        if(clip.uploadResolve) clip.uploadResolve(clip.driveStatus==="uploaded");
+        clip.uploadResolve=null;
+        continue;
+      }
+      uploadActive++;
+      clip.uploadActiveFlag=true;
+      /* 包一層 IIFE 鎖住呢一段，唔好俾 while 迴圈下一段覆寫 var clip */
+      (function(activeClip){
+        Promise.resolve().then(function(){ return doUploadClip(activeClip); })
+          .then(function(ok){ return ok; },function(){ return false; })
+          .then(function(ok){
+            uploadActive--;
+            activeClip.uploadActiveFlag=false;
+            activeClip.uploadInFlight=false;
+            if(activeClip.uploadResolve) activeClip.uploadResolve(ok);
+            activeClip.uploadResolve=null;
+            pumpUploads();
+          });
+      })(clip);
+    }
+  }
+  function uploadClip(clip,force){
     ensureUploadMeta(clip);
     if(!driveEndpoint){
       clip.driveStatus="not-set"; renderClips();
       return Promise.resolve(false);
     }
     if(clip.driveStatus==="uploaded") return Promise.resolve(true);
-    /* 只認真係入咗隊嗰個 uploadInFlight，唔好淨睇 driveStatus 文字：
-       以前保留片段嗰陣預先寫咗 driveStatus="queued"，呢度見到「排隊」
-       就以為已經排緊、直接跳過，段片從來冇入隊、冇送出，永遠卡住
-       「排隊等上載 Drive」、Drive 乜都冇，要人手撳強制重試先識郁。
-       而家 status 寫住 queued 但冇真上載喺度，一律即刻入隊自動開始。 */
-    if(!force&&clip.uploadInFlight){
+    /* 只認真係入咗上載池嗰個 uploadInFlight，唔好淨睇 driveStatus 文字：
+       以前保留片段嗰陣預先寫咗 driveStatus="queued"，見到「排隊」
+       就以為已經排緊、直接跳過，段片從來冇送出，永遠卡住。
+       而家 status 寫住 queued 但冇真上載喺度，一律即刻入池自動開始。 */
+    if(clip.uploadInFlight&&!force){
       return clip.uploadPromise||Promise.resolve(false);
     }
-    /* 強制重試：卡住排隊／待確認嗰啲都重新送，同檔名唔會喺 Drive 重複。
-       同時重置排隊鏈，唔好俾之前卡住嗰個請求擋住，撳重試就要真係即刻送出。 */
-    if(force){
-      clip.driveStatus="failed"; clip.uploadAttempts=0;
-      if(!keepChain) uploadChain=Promise.resolve();
+    if(clip.uploadInFlight&&force){
+      if(clip.uploadQueued){
+        /* 已經等緊上載：強制重試就插去最前，唔好重複入池 */
+        var qi=uploadQueue.indexOf(clip);
+        if(qi>0){ uploadQueue.splice(qi,1); uploadQueue.unshift(clip); }
+        clip.uploadAttempts=0;
+        pumpUploads();
+        return clip.uploadPromise||Promise.resolve(false);
+      }
+      /* 真係上載緊又未卡死：唔好同一段開兩個上載撞同一批分段，
+         等埋而家呢次就得；上載緊但耐冇進度（卡死）先至跌落下面
+         另開一次強制重送，同檔名去重，Drive 唔會重複出兩份。 */
+      var stuckFor=Date.now()-(clip.uploadProgressAt||clip.uploadQueuedAt||0);
+      if(stuckFor<420000) return clip.uploadPromise||Promise.resolve(false);
     }
+    if(force) clip.uploadAttempts=0;
     if(clip.autoRetryTimer){ clearTimeout(clip.autoRetryTimer); clip.autoRetryTimer=null; }
     clip.driveStatus="queued";
     clip.uploadQueuedAt=Date.now();
     clip.uploadInFlight=true;
+    clip.uploadQueued=true;
+    clip.uploadPromise=new Promise(function(resolve){ clip.uploadResolve=resolve; });
+    if(force) uploadQueue.unshift(clip); else uploadQueue.push(clip);
     renderClips();
     updateReviewUpload();
-    clip.uploadPromise=uploadChain.then(function(){ return doUploadClip(clip); })
-      .then(function(ok){ clip.uploadInFlight=false; return ok; },
-            function(err){ clip.uploadInFlight=false; throw err; });
-    uploadChain=clip.uploadPromise.then(function(){},function(){});
+    pumpUploads();
     return clip.uploadPromise;
   }
   /* 上載失敗自動重試，唔使主持記得撳掣：隔幾秒再送，越等越耐，
@@ -2444,14 +2494,15 @@ function output_(obj, callback) {
     return true;
   }
   /* 看門狗：每 10 秒掃一次，唔俾任何一段靜靜雞卡住。
-     - 寫住排隊／未上載但冇真上載喺度（舊 bug 嗰種）：即刻入隊
-     - 排隊超過 2 分鐘、又冇其他段上載緊（條鏈俾死請求擋住）：強制重送
+     - 寫住等上載／未上載但冇真上載喺度（舊 bug 嗰種）：即刻入池
+     - 等緊上載但上載池有空位（唔應該發生）：即刻推佢開始
      - 上載緊但超過 7 分鐘冇任何進度：強制重送（同檔名去重，唔會兩份）
+     等緊嗰啲如果係因為同時上載上限滿咗，係正常，唔當卡住。
      匯入備份包嗰啲 backedUp 片段唔自動送，免得同 Drive 原有嗰份重複。 */
   function kickStuckUploads(){
     if(!driveEndpoint) return;
     var now=Date.now();
-    var anyUploading=clips.some(function(c){ return c.driveStatus==="uploading"; });
+    if(uploadQueue.length&&uploadActive<uploadConcurrency()) pumpUploads();
     clips.slice().forEach(function(c){
       if(!c.blob||c.deleted||c.driveStatus==="uploaded") return;
       if(!c.uploadInFlight){
@@ -2460,11 +2511,8 @@ function output_(obj, callback) {
         }
         return;
       }
-      if(c.driveStatus==="queued"&&!anyUploading&&
-         c.uploadQueuedAt&&now-c.uploadQueuedAt>120000){
-        uploadClip(c,true);
-      }else if(c.driveStatus==="uploading"&&
-               c.uploadProgressAt&&now-c.uploadProgressAt>420000){
+      if(c.driveStatus==="uploading"&&
+         c.uploadProgressAt&&now-c.uploadProgressAt>420000){
         uploadClip(c,true);
       }
     });
@@ -2555,9 +2603,8 @@ function output_(obj, callback) {
         : "冇已載入嘅片段等緊上載。");
       return Promise.resolve(true);
     }
-    setSyncStatus("重試上載緊 "+queue.length+" 段去 Drive…");
-    uploadChain=Promise.resolve();
-    return Promise.all(queue.map(function(c){ return uploadClip(c,true,true); }))
+    setSyncStatus("同時重試上載緊 "+queue.length+" 段去 Drive（最多 "+uploadConcurrency()+" 段一齊上載，唔使逐段排隊）…");
+    return Promise.all(queue.map(function(c){ return uploadClip(c,true); }))
       .then(function(){ return syncFromDrive({quiet:true}); })
       .then(function(){
         var still=clips.filter(function(c){ return c.driveStatus!=="uploaded"; }).length;
@@ -3036,7 +3083,7 @@ function output_(obj, callback) {
     }else if(!driveEndpoint){
       el.innerHTML="<strong>已自動保留，但 Drive 未連到。</strong>段片只係暫時留喺呢頁，唔好 refresh；檢查網絡之後去「留言記錄」重試上載。";
     }else if(c.driveStatus==="queued"){
-      el.innerHTML="<strong>已自動保留，排隊等上載 Drive，即將自動開始。</strong>唔使撳任何掣，唔使等佢上載完，撳「下一位」照錄下一段。";
+      el.innerHTML="<strong>已自動保留，即將自動上載 Drive，唔使等其他段上載完。</strong>唔使撳任何掣，唔使等佢上載完，撳「下一位」照錄下一段，幾段會同時上載。";
     }else{
       el.innerHTML="<strong>已自動保留，上載 Drive 中…"+(c.uploadProgress?"（"+escapeHtml(c.uploadProgress)+"）":"")+"</strong>唔使等佢上載完，撳「下一位」照錄下一段，上載會喺背景繼續。";
     }
@@ -3090,7 +3137,7 @@ function output_(obj, callback) {
     $("audioStageName").textContent="";
     document.getElementById("booth").scrollIntoView({behavior:"smooth"});
     var driveNote=driveEndpoint
-      ? "段片排隊自動上載去 Google Drive，唔使等佢上載完先下一位；去「留言記錄」望到「已上載 Drive」先算備份成功。"
+      ? "段片即刻自動上載去 Google Drive，幾段同時上載、唔使排隊等上一段，唔使等佢上載完先下一位；去「留言記錄」望到「已上載 Drive」先算備份成功。"
       : "⚠ Drive 未連到，呢段未備份，只係暫時留喺呢頁。檢查網絡之後去「留言記錄」撳「重試上載」；未上載之前唔好 refresh。";
     if(stream && needsRestart){
       boothStatus.innerHTML="<strong>已保留！</strong>而家有 "+clips.length+" 段留言。"+driveNote+(activeMode==="audio"?"咪高峰":"鏡頭")+"自動重開緊…";
