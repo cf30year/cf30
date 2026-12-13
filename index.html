@@ -543,6 +543,38 @@
     .play-steps li{font-size:1.08rem;padding-left:46px}
     .play-steps li::before{width:34px;height:34px}
   }
+
+  /* ===== 刪除密碼彈窗（工作人員先刪得）===== */
+  .pw-overlay{
+    position:fixed;inset:0;z-index:60;display:none;
+    align-items:center;justify-content:center;
+    background:rgba(36,26,22,.62);padding:18px;
+    padding-bottom:max(18px,env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  .pw-overlay.on{display:flex}
+  .pw-card{
+    width:min(420px,100%);background:var(--paper);color:var(--ink);
+    border:2px solid var(--rule);outline:1px solid rgba(193,39,45,.55);outline-offset:-8px;
+    border-radius:6px;box-shadow:5px 5px 0 rgba(156,28,34,.35);
+    padding:24px 24px 20px;text-align:center;
+  }
+  .pw-card h3{
+    margin:0 0 8px;color:var(--red);font-family:"Noto Serif TC",serif;
+    font-size:1.35rem;letter-spacing:.1em;
+  }
+  .pw-card .pw-desc{margin:0 0 16px;color:var(--muted);font-weight:700}
+  .pw-card input[type="password"]{
+    width:100%;min-height:56px;padding:10px 14px;text-align:center;
+    font-size:1.3rem;font-weight:900;letter-spacing:.35em;text-indent:.35em;
+    border:1.5px solid rgba(193,39,45,.65);border-radius:4px;
+    background:#fffdf6;color:var(--ink);
+  }
+  .pw-card input[type="password"]:focus{outline:3px solid rgba(217,165,20,.55);border-color:var(--mustard)}
+  .pw-error{margin:10px 0 0;color:var(--red);font-weight:900;min-height:1.4em}
+  .pw-error:empty{display:none}
+  .pw-actions{display:flex;gap:10px;margin-top:16px}
+  .pw-actions .btn{flex:1 1 0;min-height:52px}
+  .pw-confirm{background:linear-gradient(180deg,#d0343a,var(--red-dark));color:#fffaf0}
 </style>
 </head>
 <body>
@@ -723,7 +755,7 @@
   <!-- ================= CLIPS ================= -->
   <section id="clips" class="view">
     <h2><span class="step">記錄</span>留言記錄</h2>
-    <p class="sub">開頁已經自動同步，仲會喺背景 download 晒 Drive 全部片段落呢部機，合併嗰陣唔使再等載入。逐段播返嚟檢查，揀邊啲入合併版，用「上移／下移」排次序。</p>
+    <p class="sub">開頁已經自動同步，仲會喺背景 download 晒 Drive 全部片段落呢部機，合併嗰陣唔使再等載入。逐段播返嚟檢查，揀邊啲入合併版，用「上移／下移」排次序。刪走片段要入工作人員密碼，入啱先會連 Drive 嗰份一齊刪。</p>
     <div class="back-row">
       <button type="button" class="btn btn-outline" data-goto="home">← 首頁</button>
       <button type="button" class="btn btn-outline" data-goto="booth">返去錄留言</button>
@@ -857,6 +889,22 @@
     香港教育大學基督徒團契 · 三十週年感恩團慶
   </footer>
 </main>
+
+<div class="pw-overlay" id="pwOverlay">
+  <div class="pw-card" role="dialog" aria-modal="true" aria-labelledby="pwTitle" aria-describedby="pwDesc">
+    <h3 id="pwTitle">工作人員密碼</h3>
+    <p class="pw-desc" id="pwDesc">刪除片段要工作人員密碼，入啱先刪到。</p>
+    <form id="pwForm">
+      <input type="password" id="pwInput" inputmode="numeric" autocomplete="off"
+             aria-label="工作人員密碼" placeholder="入密碼">
+      <p class="pw-error" id="pwError" aria-live="polite"></p>
+      <div class="pw-actions">
+        <button type="button" class="btn btn-outline" id="pwCancel">取消，唔刪</button>
+        <button type="submit" class="btn pw-confirm" id="pwConfirm">確認刪除</button>
+      </div>
+    </form>
+  </div>
+</div>
 
 <video id="mergeVideo" class="hidden" playsinline preload="auto"></video>
 
@@ -2574,10 +2622,109 @@
     $("nativePanel").scrollIntoView({behavior:"smooth",block:"nearest"});
     if(focusName) guestName.focus();
   }
-  /* 刪走重錄嗰段：呢頁即刻刪，Drive 嗰份等上載完再叫接口刪（v7 先有），
+  /* ---------- 刪除密碼：留言記錄刪片段、重錄刪走已保留嗰段，都要入啱先刪 ----------
+     密碼本身唔寫入頁面，只存加鹽雜湊；入錯或者取消，乜都唔會刪。
+     每次刪除都要重新入，唔會解鎖一次就任刪，費事部機交返俾參加者嗰陣仲刪得。 */
+  var DELETE_PW_SHA256="0ec5f6b4b8ec291853145b0480646f7fe614b771c441a0095f1aa5e76dd6b07b";
+  var DELETE_PW_FALLBACK="4723508200190518";
+  var pwPendingAction=null, pwPendingCancel=null, pwLastFocus=null, pwChecking=false;
+  function pwFallbackHash(str){
+    function cyrb53(s,seed){
+      var h1=0xdeadbeef^seed, h2=0x41c6ce57^seed;
+      for(var i=0;i<s.length;i++){
+        var ch=s.charCodeAt(i);
+        h1=Math.imul(h1^ch,2654435761);
+        h2=Math.imul(h2^ch,1597334677);
+      }
+      h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+      h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+      return 4294967296*(2097151&h2)+(h1>>>0);
+    }
+    var s=str;
+    for(var r=0;r<1000;r++) s=String(cyrb53(s,r));
+    return s;
+  }
+  function verifyDeletePassword(input){
+    var salted="cf30-delete:"+input;
+    if(window.crypto && crypto.subtle && crypto.subtle.digest){
+      return crypto.subtle.digest("SHA-256",new TextEncoder().encode(salted))
+        .then(function(buf){
+          var hex=Array.prototype.map.call(new Uint8Array(buf),function(b){
+            return ("0"+b.toString(16)).slice(-2);
+          }).join("");
+          return hex===DELETE_PW_SHA256;
+        })
+        .catch(function(){ return pwFallbackHash(salted)===DELETE_PW_FALLBACK; });
+    }
+    return Promise.resolve(pwFallbackHash(salted)===DELETE_PW_FALLBACK);
+  }
+  function askDeletePassword(desc,action,onCancel){
+    pwPendingAction=action;
+    pwPendingCancel=onCancel||null;
+    $("pwDesc").textContent=desc;
+    $("pwError").textContent="";
+    $("pwInput").value="";
+    pwLastFocus=document.activeElement;
+    $("pwOverlay").classList.add("on");
+    setTimeout(function(){ $("pwInput").focus(); },60);
+  }
+  function closePw(){
+    $("pwOverlay").classList.remove("on");
+    $("pwInput").value="";
+    $("pwError").textContent="";
+    pwPendingAction=null; pwPendingCancel=null; pwChecking=false;
+    $("pwConfirm").disabled=false;
+    $("pwConfirm").textContent="確認刪除";
+    if(pwLastFocus && pwLastFocus.focus) pwLastFocus.focus();
+    pwLastFocus=null;
+  }
+  function cancelPw(){
+    var onCancel=pwPendingCancel;
+    closePw();
+    if(onCancel) onCancel();
+  }
+  $("pwCancel").addEventListener("click",cancelPw);
+  $("pwOverlay").addEventListener("click",function(e){
+    if(e.target===this) cancelPw();
+  });
+  $("pwOverlay").addEventListener("keydown",function(e){
+    if(e.key==="Escape"){ e.preventDefault(); cancelPw(); return; }
+    if(e.key!=="Tab") return;
+    var focusables=[$("pwInput"),$("pwCancel"),$("pwConfirm")];
+    var idx=focusables.indexOf(document.activeElement);
+    if(e.shiftKey && idx<=0){ e.preventDefault(); focusables[focusables.length-1].focus(); }
+    else if(!e.shiftKey && idx===focusables.length-1){ e.preventDefault(); focusables[0].focus(); }
+  });
+  $("pwForm").addEventListener("submit",function(e){
+    e.preventDefault();
+    if(pwChecking||!pwPendingAction) return;
+    pwChecking=true;
+    $("pwConfirm").disabled=true;
+    $("pwConfirm").textContent="檢查緊…";
+    verifyDeletePassword($("pwInput").value.trim()).then(function(ok){
+      if(ok){
+        var action=pwPendingAction;
+        closePw();
+        if(action) action();
+      }else{
+        pwChecking=false;
+        $("pwConfirm").disabled=false;
+        $("pwConfirm").textContent="確認刪除";
+        $("pwError").textContent="密碼唔啱，冇刪到任何片段。再入過，或者撳「取消，唔刪」。";
+        $("pwInput").value="";
+        $("pwInput").focus();
+      }
+    });
+  });
+
+  /* 刪走已保留片段：呢頁即刻刪，Drive 嗰份等上載完再叫接口刪（v7 先有），
      刪唔到就講明要手動刪，唔好扮刪咗；同步嗰邊有墓碑擋住，唔會帶返入嚟 */
-  function requestDriveDelete(clip){
-    if(!driveEndpoint) return;
+  function requestDriveDelete(clip,callbacks){
+    callbacks=callbacks||{};
+    if(!driveEndpoint){
+      if(callbacks.onFail) callbacks.onFail();
+      return;
+    }
     var wait=clip.uploadPromise
       ? clip.uploadPromise.then(function(){},function(){})
       : Promise.resolve();
@@ -2588,20 +2735,26 @@
       },60000);
     }).then(function(result){
       if(result && result.confirmed===false) throw new Error("unconfirmed");
+      if(callbacks.onDone) callbacks.onDone();
     }).catch(function(){
+      if(callbacks.onFail){ callbacks.onFail(); return; }
       if(!pending && !reviewClip && !recording){
         boothStatus.innerHTML="<strong>呢段已喺呢頁刪走，合併唔會入。</strong>但 Drive 入面嗰份刪唔到（接口未更新 v7，或者網絡問題）；去 Drive「團慶留言」資料夾手動刪走「"+escapeHtml(clip.uploadFilename||"")+"」，唔好俾另一部機同步返入嚟。";
       }
     });
   }
-  function deleteKeptClip(clip){
+  function deleteKeptClip(clip,callbacks){
     clip.deleted=true;
     if(clip.clipId) deletedClipIds[clip.clipId]=true;
     if(clip.uploadFilename) deletedFilenames[clip.uploadFilename]=true;
+    if(clip.autoRetryTimer){ clearTimeout(clip.autoRetryTimer); clip.autoRetryTimer=null; }
+    var qi=preloadQueue.indexOf(clip);
+    if(qi>-1) preloadQueue.splice(qi,1);
     var i=clips.indexOf(clip);
     if(i>-1) clips.splice(i,1);
+    if(clip.url) URL.revokeObjectURL(clip.url);
     renderClips();
-    requestDriveDelete(clip);
+    requestDriveDelete(clip,callbacks);
   }
 
   $("driveKeepBtn").addEventListener("click",function(){
@@ -2631,12 +2784,21 @@
 
   $("retakeBtn").addEventListener("click",function(){
     if(reviewMode==="kept" && reviewClip){
+      /* 呢段已經保留兼上載緊／上載咗 Drive，刪走重錄要工作人員密碼；
+         入錯或者取消，段片原封不動，唔會開相機 */
       var clip=reviewClip;
-      hideReview(); reviewClip=null; reviewMode="";
-      if(clip.url) URL.revokeObjectURL(clip.url);
-      deleteKeptClip(clip);
-      boothStatus.textContent="刪咗嗰段。開緊相機，準備好再錄過；取消咗就再撳大掣。";
-      $("nativeInput").click();
+      askDeletePassword(
+        "刪走啱啱錄嗰段（連 Drive 嗰份）再重錄，要工作人員密碼。入啱先刪到。",
+        function(){
+          if(reviewClip===clip){ hideReview(); reviewClip=null; reviewMode=""; }
+          deleteKeptClip(clip);
+          boothStatus.textContent="刪咗嗰段。開緊相機，準備好再錄過；相機冇自動開，或者取消咗，就再撳大掣。";
+          $("nativeInput").click();
+        },
+        function(){
+          boothStatus.innerHTML="<strong>取消咗，冇刪到。</strong>啱啱錄嗰段仲喺度；啱就撳「下一位，繼續錄」。";
+        }
+      );
       return;
     }
     if(!pending) return;
@@ -2840,10 +3002,35 @@
       var down=mkBtn("↓ 下移",function(){ move(i,1); });
       up.disabled=(i===0); down.disabled=(i===clips.length-1);
       mkBtn("刪走呢段",function(){
-        var qi=preloadQueue.indexOf(clips[i]);
-        if(qi>-1) preloadQueue.splice(qi,1);
-        if(clips[i].url) URL.revokeObjectURL(clips[i].url);
-        clips.splice(i,1); renderClips();
+        /* 留言記錄刪片段要工作人員密碼，入啱先連 Drive 嗰份一齊刪；
+           入錯或者取消，段片原封不動 */
+        var clip=c;
+        askDeletePassword(
+          "刪走「"+clip.name+"」呢段留言（連 Drive 嗰份）要工作人員密碼。入啱先刪到，刪咗冇得返轉頭。",
+          function(){
+            if(clips.indexOf(clip)===-1) return;
+            if(reviewClip===clip){ hideReview(); reviewClip=null; reviewMode=""; }
+            var wasInDrive=!!(clip.remoteFileId||clip.driveStatus==="uploaded"||
+              clip.driveStatus==="uploading"||clip.driveStatus==="queued"||
+              clip.driveStatus==="unconfirmed");
+            deleteKeptClip(clip,{
+              onDone:function(){
+                setSyncStatus(wasInDrive
+                  ? "<strong>已刪走「"+escapeHtml(clip.name)+"」。</strong>Drive 嗰份都刪咗，同步唔會帶返入嚟。"
+                  : "<strong>已刪走「"+escapeHtml(clip.name)+"」。</strong>呢段未上載去 Drive，唔使再做任何嘢。");
+              },
+              onFail:function(){
+                setSyncStatus(wasInDrive
+                  ? "<strong>已喺呢頁刪走「"+escapeHtml(clip.name)+"」，合併唔會入。</strong>但 Drive 嗰份刪唔到（網絡問題，或者接口未更新）；去 Drive「團慶留言」資料夾手動刪走「"+escapeHtml(clip.uploadFilename||"")+"」，唔好俾另一部機同步返入嚟。"
+                  : "<strong>已刪走「"+escapeHtml(clip.name)+"」。</strong>呢段未上載去 Drive，唔使再做任何嘢。");
+              }
+            });
+            setSyncStatus("刪緊「"+escapeHtml(clip.name)+"」…");
+          },
+          function(){
+            setSyncStatus("<strong>取消咗，冇刪到。</strong>「"+escapeHtml(clip.name)+"」仲喺記錄入面。");
+          }
+        );
       },"danger");
       body.appendChild(actions);
       card.appendChild(body);
