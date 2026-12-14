@@ -619,6 +619,7 @@
     <p class="home-note" id="homeRecNote" aria-live="polite"></p>
     <p class="home-note" id="homeNote" aria-live="polite"></p>
     <p class="device-status" id="homePreloadStatus" aria-live="polite"></p>
+    <p class="device-status local-cache-status" aria-live="polite">本機暫存：檢查緊…</p>
     <div class="btn-row hidden" id="homeFallback" style="max-width:560px;margin:14px auto 0">
       <button type="button" class="btn btn-mustard btn-block" id="homeNativeBtn" style="min-height:60px;font-size:1.08rem">用電話相機錄影</button>
     </div>
@@ -742,7 +743,7 @@
             <button type="button" class="btn btn-mustard" id="driveKeepBtn">保留，自動上載去 Google Drive</button>
             <button type="button" class="btn btn-outline" id="retakeBtn">唔要，重錄</button>
           </div>
-          <p class="native-hint" id="reviewHint">相機錄嘅段片會自動保留、自動上載去 Google Drive「團慶留言」資料夾，唔使再撳保留。如果上載失敗，段片只會暫時留喺呢一頁，唔好 refresh，去「留言記錄」重試上載。</p>
+          <p class="native-hint" id="reviewHint">相機錄嘅段片會自動保留、自動上載去 Google Drive「團慶留言」資料夾，唔使再撳保留。每段錄完會先自動存入呢部機嘅本機暫存（IndexedDB），再上載 Drive；成功存入本機暫存之後（留言記錄會標明），就算上載失敗、refresh 或者閂咗頁，返嚟都會自動搵返段片同重試上載；標明暫存失敗就唔好 refresh。</p>
         </div>
 
         <button type="button" class="drive-status-line" id="driveStatus" aria-live="polite" title="撳一下重新測試 Drive 連線">Google Drive：自動連接緊…</button>
@@ -771,13 +772,14 @@
       <label class="btn btn-outline" for="backupInput" style="cursor:pointer">匯入備份包</label>
       <input type="file" id="backupInput" accept=".zip,application/zip" class="hidden">
     </div>
-    <p class="native-hint" style="margin:0 0 14px">主要備份係 Google Drive：每段會標明「已上載 Drive／上載中／上載失敗」。上載唔使逐段排隊——最多四段同時上載去 Drive（iPad／電話三段），一段慢都唔會擋住其他段；多過上限嗰啲會自動跟住上。下載備份包只係後備，入面有全部片段連個名同分享問題，refresh 或者換部機之後匯入返就照樣合併到。</p>
+    <p class="native-hint" style="margin:0 0 14px">主要備份係 Google Drive：每段會標明「已上載 Drive／上載中／上載失敗」。上載唔使逐段排隊——最多四段同時上載去 Drive（iPad／電話三段），一段慢都唔會擋住其他段；多過上限嗰啲會自動跟住上。每段錄完會先自動存入呢部機嘅本機暫存（IndexedDB），Drive 上載成功先標記為已備份；標明「本機已暫存」嘅未上載片段，就算 refresh、閂頁或者部機死機，重新開返呢頁都會自動搵返同重試上載；標明暫存失敗嘅就唔好 refresh，要即刻重試上載。本機暫存只限呢部機同一個瀏覽器，清瀏覽器資料或者換機就冇咗，所以 Drive 先係主要備份。下載備份包只係後備，入面有全部片段連個名同分享問題，換部機之後匯入返就照樣合併到。</p>
     <p class="summary-line" id="clipSummary">而家有 0 段留言。</p>
     <p class="status" id="syncStatus" aria-live="polite">開頁會自動同步 Drive：兩部 iPad 錄嘅留言，呢度全部見到，片段仲會背景 download 晒落呢部機。</p>
     <div id="preloadBox">
       <p class="status" id="preloadStatus" aria-live="polite">背景預載：檢查緊 Drive 有幾多段…</p>
       <div class="progress" aria-hidden="true"><i id="preloadFill"></i></div>
     </div>
+    <p class="status local-cache-status" aria-live="polite">本機暫存：檢查緊…</p>
     <p class="status" id="backupStatus" aria-live="polite"></p>
     <div class="empty" id="clipEmpty">仲未有留言。返首頁撳「開始錄留言」錄第一段，或者匯入之前嘅備份包。</div>
     <div class="clip-list" id="clipList"></div>
@@ -940,7 +942,8 @@
       DEFAULT_DRIVE_ENDPOINT="https://script.google.com/macros/s/AKfycbzK3fukz6eB0mZmkclaRiQpE985QBi3s4j970krBF1ffPUGlD_U27s3lKhHrsoubzaguw/exec",
       deviceId="dev-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8),
       monitorCtx=null, monitorSource=null, monitorAnalyser=null, monitorRaf=null,
-      preloadQueue=[], preloadActive=0, preloadPumpTimer=null, renderClipsTimer=null, driveSyncDone=false;
+      preloadQueue=[], preloadActive=0, preloadPumpTimer=null, renderClipsTimer=null, driveSyncDone=false,
+      localCacheAvailable=null, localCacheMessage="", initialOrderPending=false;
 
   /* iPad Safari 會扮 Mac，要加埋觸控點先認得出 */
   var isApple=/iPad|iPhone|iPod/.test(navigator.userAgent) ||
@@ -1580,7 +1583,7 @@
           : "等緊上載 Drive（即將自動開始，唔使等其他段）";
       }
       case "failed": return clip.autoRetryTimer
-        ? "上載 Drive 失敗，自動重試緊…（唔使撳掣，唔好 refresh）"
+        ? "上載 Drive 失敗，自動重試緊…（唔使撳掣"+(clip.localCached?"，refresh 都會自動重試":"")+"）"
         : "上載 Drive 失敗";
       case "unconfirmed": return "已送出 Drive，待確認";
       default: return driveEndpoint?"未上載 Drive":"未上載 Drive（未設定）";
@@ -1591,6 +1594,340 @@
     if(clip.driveStatus==="uploading"||clip.driveStatus==="queued"||clip.driveStatus==="unconfirmed") return "waiting";
     return "todo";
   }
+
+  /* ---------- 本機自動暫存（IndexedDB） ----------
+     每段錄完先自動存入呢部機嘅 IndexedDB，再上載 Drive；上載成功
+     先標記為已備份（本機嗰份影像會清走，淨留記錄，唔好塞爆部機）。
+     未上載成功嘅片段，就算 Safari reload、頁面閂咗、部機死機或者
+     主持誤按 refresh，重新開返呢頁都會自動搵返，查完 Drive 清單
+     （已經入咗 Drive 嘅唔會重複上載）就自動重試上載。
+     影像用 ArrayBuffer 存，唔直接存 Blob/File：舊 Safari 存 Blob
+     入 IndexedDB 有 bug，有機會存到空檔案。
+     本機暫存只限呢部機同一個瀏覽器，清瀏覽器資料就冇咗，
+     所以 Drive 先係主要備份；暫存用唔到嗰陣會照直講明。 */
+  var idbPromise=null;
+  function idbOpen(){
+    if(idbPromise) return idbPromise;
+    idbPromise=new Promise(function(resolve,reject){
+      if(!window.indexedDB){ reject(new Error("呢個瀏覽器冇 IndexedDB")); return; }
+      var req;
+      try{ req=indexedDB.open("cf30-booth-local-cache",1); }
+      catch(e){ reject(e); return; }
+      req.onupgradeneeded=function(){
+        var db=req.result;
+        if(!db.objectStoreNames.contains("clips")){
+          db.createObjectStore("clips",{keyPath:"clipId"});
+        }
+      };
+      req.onsuccess=function(){
+        var db=req.result;
+        db.onversionchange=function(){ try{ db.close(); }catch(e){} idbPromise=null; };
+        /* 叫瀏覽器盡量唔好自動清走暫存（唔保證，Drive 先係主要備份） */
+        try{
+          if(navigator.storage&&navigator.storage.persist) navigator.storage.persist();
+        }catch(e){}
+        resolve(db);
+      };
+      req.onerror=function(){ reject(req.error||new Error("開唔到本機暫存")); };
+      req.onblocked=function(){ reject(new Error("本機暫存俾另一個分頁擋住咗")); };
+    }).catch(function(err){ idbPromise=null; throw err; });
+    return idbPromise;
+  }
+  function idbPut(record){
+    return idbOpen().then(function(db){
+      return new Promise(function(resolve,reject){
+        var tx=db.transaction("clips","readwrite");
+        tx.objectStore("clips").put(record);
+        tx.oncomplete=function(){ resolve(true); };
+        tx.onerror=function(){ reject(tx.error||new Error("本機暫存寫入失敗")); };
+        tx.onabort=function(){ reject(tx.error||new Error("本機暫存寫入俾人中斷咗")); };
+      });
+    });
+  }
+  function idbDeleteRecord(clipId){
+    return idbOpen().then(function(db){
+      return new Promise(function(resolve,reject){
+        var tx=db.transaction("clips","readwrite");
+        tx.objectStore("clips").delete(clipId);
+        tx.oncomplete=function(){ resolve(true); };
+        tx.onerror=function(){ reject(tx.error||new Error("本機暫存刪除失敗")); };
+        tx.onabort=function(){ reject(tx.error||new Error("本機暫存刪除俾人中斷咗")); };
+      });
+    });
+  }
+  function idbGetAll(){
+    return idbOpen().then(function(db){
+      return new Promise(function(resolve,reject){
+        var tx=db.transaction("clips","readonly");
+        var req=tx.objectStore("clips").getAll();
+        req.onsuccess=function(){ resolve(req.result||[]); };
+        req.onerror=function(){ reject(req.error||new Error("讀唔到本機暫存")); };
+      });
+    });
+  }
+  /* 淨改記錄資料（改名、上載狀態、已備份標記），唔使成段影像重寫一次 */
+  function idbUpdateMeta(clipId,fields){
+    return idbOpen().then(function(db){
+      return new Promise(function(resolve,reject){
+        var tx=db.transaction("clips","readwrite");
+        var store=tx.objectStore("clips");
+        var found=false;
+        var req=store.get(clipId);
+        req.onsuccess=function(){
+          var rec=req.result;
+          if(!rec) return;
+          found=true;
+          Object.keys(fields).forEach(function(k){ rec[k]=fields[k]; });
+          store.put(rec);
+        };
+        tx.oncomplete=function(){ resolve(found); };
+        tx.onerror=function(){ reject(tx.error||new Error("本機暫存更新失敗")); };
+        tx.onabort=function(){ reject(tx.error||new Error("本機暫存更新俾人中斷咗")); };
+      });
+    });
+  }
+  function blobToArrayBuffer(blob){
+    if(blob.arrayBuffer) return blob.arrayBuffer();
+    return new Promise(function(resolve,reject){
+      var reader=new FileReader();
+      reader.onload=function(){ resolve(reader.result); };
+      reader.onerror=function(){ reject(reader.error||new Error("讀唔到段片")); };
+      reader.readAsArrayBuffer(blob);
+    });
+  }
+  function updateLocalCacheUI(){
+    var msg;
+    if(localCacheMessage) msg=localCacheMessage;
+    else if(localCacheAvailable===true){
+      msg="本機暫存：已開啟。每段錄完會自動存入呢部機（逐段喺留言記錄標明）；"+
+        "標明「本機已暫存」嘅未上載片段，就算 refresh／閂頁，返嚟都會自動搵返同重試上載。";
+    }else if(localCacheAvailable===false){
+      msg="<strong>本機暫存用唔到</strong>（瀏覽器擋住咗或者私人瀏覽模式）。"+
+        "未上載 Drive 嘅片段只留喺呢頁，唔好 refresh，去「留言記錄」重試上載。";
+    }else{
+      msg="本機暫存：檢查緊…";
+    }
+    document.querySelectorAll(".local-cache-status").forEach(function(el){
+      el.innerHTML=msg;
+    });
+  }
+  /* 淨係全部未上載片段都真係存咗入本機暫存，先可以保證 refresh 安全；
+     有一段未存到或者存失敗，就要明確警告唔好 refresh／閂頁 */
+  function unuploadedLocalNote(){
+    var waiting=clips.filter(function(c){
+      return c.blob&&!c.deleted&&c.driveStatus!=="uploaded";
+    });
+    if(!waiting.length) return "";
+    var notCached=waiting.filter(function(c){
+      return !c.localCached&&!c.localCachePending;
+    }).length;
+    if(notCached){
+      return "其中 "+notCached+" 段未存到本機暫存，唔好 refresh／閂頁，去「留言記錄」重試上載";
+    }
+    if(waiting.some(function(c){ return c.localCachePending; })){
+      return "未上載嘅存緊入本機暫存，存好（留言記錄標明「本機已暫存」）之後 refresh 都會自動重試上載";
+    }
+    return "未上載嘅已存入本機暫存，refresh 之後會自動重試上載";
+  }
+  function clipRefreshNote(clip){
+    if(clip&&clip.localCached){
+      return "段片已存入本機暫存，就算 refresh／閂頁，返嚟都會自動搵返同重試上載";
+    }
+    if(clip&&clip.localCachePending){
+      return "段片存緊入本機暫存，存好之後 refresh 都會自動搵返同重試上載";
+    }
+    return "本機暫存未存到呢段，唔好 refresh，去「留言記錄」重試上載";
+  }
+  /* 同一段嘅本機操作排隊做：先存影像、後改名／標記已備份／刪除，
+     唔會俾後嚟嘅操作俾先前嗰次寫入覆蓋返轉頭 */
+  function queueLocalOp(clip,op){
+    function run(){ return op(); }
+    clip.localOpPromise=(clip.localOpPromise||Promise.resolve()).then(run,run);
+    return clip.localOpPromise;
+  }
+  function localRecordFields(clip){
+    return {
+      clipId:clip.clipId, name:clip.name, tag:clip.tag||"",
+      prompt:clip.prompt||"", mime:clip.mime, duration:clip.duration||0,
+      audioOnly:!!clip.audioOnly, fromNative:!!clip.fromNative,
+      recordedAt:clip.recordedAt||new Date().toISOString(),
+      uploadFilename:clip.uploadFilename||"",
+      driveStatus:clip.driveStatus||"not-set",
+      remoteFileId:clip.remoteFileId||"",
+      inMerge:clip.inMerge!==false,
+      size:clip.size||(clip.blob?clip.blob.size:0),
+      state:clip.localState||"kept",
+      localSource:clip.localSource||"recorded",
+      backedUp:!!clip.backedUp,
+      backedUpDrive:clip.driveStatus==="uploaded",
+      localOrder:(clip.localOrder!=null?clip.localOrder:null),
+      updatedAt:Date.now()
+    };
+  }
+  /* 存一段入本機暫存。第一次存埋影像；之後改名／狀態淨改記錄。
+     Drive 上載成功嗰陣再叫一次：標記已備份兼清走本機影像，
+     refresh 之後唔會重複上載，Drive 同步會帶返段片入嚟。 */
+  function persistClipLocally(clip,state){
+    if(!clip||!clip.blob) return Promise.resolve(false);
+    ensureUploadMeta(clip);
+    if(state) clip.localState=state;
+    if(!clip.localState) clip.localState="kept";
+    clip.localCachePending=true;
+    clip.localCacheStartedAt=Date.now();
+    var fields=localRecordFields(clip);
+    function fullPut(){
+      return blobToArrayBuffer(clip.blob).then(function(buf){
+        fields.data=buf;
+        return idbPut(fields);
+      });
+    }
+    var op;
+    if(clip.driveStatus==="uploaded"){
+      fields.data=null;
+      op=function(){ return idbPut(fields); };
+    }else if(clip.localRecordStarted){
+      op=function(){
+        return idbUpdateMeta(clip.clipId,fields).then(function(found){
+          return found?true:fullPut();
+        });
+      };
+    }else{
+      op=fullPut;
+    }
+    clip.localRecordStarted=true;
+    return queueLocalOp(clip,op).then(function(){
+      clip.localCached=true;
+      clip.hasLocalRecord=true;
+      clip.localCachePending=false;
+      clip.localCacheError="";
+      localCacheAvailable=true;
+      if(localCacheMessage.indexOf("存唔到")>-1) localCacheMessage="";
+      updateLocalCacheUI();
+      scheduleRenderClips();
+      updateReviewUpload();
+      return true;
+    }).catch(function(err){
+      clip.localCached=false;
+      clip.localCachePending=false;
+      clip.localCacheError=err&&err.message?err.message:String(err);
+      /* 存唔到就照直講，唔好扮已經暫存咗；上載 Drive 照常進行 */
+      localCacheMessage="<strong>本機暫存存唔到「"+escapeHtml(clip.name)+"」</strong>（"+
+        escapeHtml(clip.localCacheError)+"）。呢段未上載 Drive 之前唔好 refresh；"+
+        "檢查部機儲存空間，或者去「留言記錄」重試上載。";
+      updateLocalCacheUI();
+      scheduleRenderClips();
+      updateReviewUpload();
+      return false;
+    });
+  }
+  function deleteClipLocally(clip){
+    if(clip&&clip.renamePersistTimer) clearTimeout(clip.renamePersistTimer);
+    if(!clip||!clip.clipId) return Promise.resolve(false);
+    return queueLocalOp(clip,function(){
+      return idbDeleteRecord(clip.clipId);
+    }).then(function(){ return true; },function(){ return false; });
+  }
+  /* 開頁搵返本機暫存：未上載嘅片段放返入記錄，未決定保留嘅
+     錄影放返去預覽俾主持決定；已標記備份嘅唔使理，Drive 同步
+     會帶返入嚟，唔會重複上載。 */
+  function restoreLocalClips(){
+    return idbGetAll().then(function(records){
+      localCacheAvailable=true;
+      records=(records||[]).filter(function(rec){
+        return rec&&rec.clipId&&rec.data;
+      });
+      records.sort(function(a,b){
+        var ao=(a.localOrder!=null?a.localOrder:null);
+        var bo=(b.localOrder!=null?b.localOrder:null);
+        if(ao!=null&&bo!=null&&ao!==bo) return ao-bo;
+        return String(a.recordedAt||"").localeCompare(String(b.recordedAt||""));
+      });
+      var restored=0, pendingRecord=null;
+      records.forEach(function(rec){
+        if(rec.state==="pending"&&!pendingRecord&&!pending&&!reviewClip){
+          pendingRecord=rec;
+          return;
+        }
+        var blob=new Blob([rec.data],{type:rec.mime||"video/mp4"});
+        clipSeq++;
+        clips.push({
+          id:clipSeq, clipId:rec.clipId, remoteFileId:rec.remoteFileId||"",
+          blob:blob, url:URL.createObjectURL(blob),
+          mime:rec.mime||"video/mp4", duration:rec.duration||0,
+          name:rec.name||"匿名團友", tag:rec.tag||"", prompt:rec.prompt||"",
+          audioOnly:!!rec.audioOnly, fromNative:!!rec.fromNative,
+          backedUp:!!rec.backedUp,
+          driveStatus:rec.driveStatus==="uploaded"?"uploaded":"not-set",
+          recordedAt:rec.recordedAt||"", inMerge:rec.inMerge!==false,
+          size:rec.size||blob.size, uploadFilename:rec.uploadFilename||"",
+          localSource:rec.localSource||"recorded", localState:"kept",
+          localOrder:(rec.localOrder!=null?rec.localOrder:null),
+          localCached:true, hasLocalRecord:true, localRecordStarted:true,
+          restoredLocal:true
+        });
+        restored++;
+      });
+      if(pendingRecord){
+        var pblob=new Blob([pendingRecord.data],
+          {type:pendingRecord.mime||"video/mp4"});
+        pending={
+          blob:pblob, url:URL.createObjectURL(pblob),
+          mime:pendingRecord.mime||"video/mp4",
+          duration:pendingRecord.duration||0,
+          name:pendingRecord.name||"匿名團友", tag:pendingRecord.tag||"",
+          prompt:pendingRecord.prompt||"",
+          audioOnly:!!pendingRecord.audioOnly,
+          fromNative:!!pendingRecord.fromNative,
+          clipId:pendingRecord.clipId,
+          recordedAt:pendingRecord.recordedAt||"",
+          uploadFilename:pendingRecord.uploadFilename||"",
+          localSource:pendingRecord.localSource||"recorded",
+          localState:"pending", localCached:true, hasLocalRecord:true,
+          localRecordStarted:true, restoredLocal:true
+        };
+        if(pending.name&&pending.name!=="匿名團友") guestName.value=pending.name;
+        guestTag.value=pending.tag||"";
+        restorePrompt(pending.prompt);
+        showReview();
+        updateReviewButtons();
+        boothStatus.innerHTML="<strong>搵返上一段未保留嘅錄影。</strong>"+
+          "段片已經由本機暫存還原，播嚟確認吓；啱就撳「保留，自動上載去 Google Drive」，唔啱就撳「唔要，重錄」。";
+        switchView("booth");
+      }
+      if(restored){
+        initialOrderPending=true;
+        var waiting=clips.filter(function(c){
+          return c.restoredLocal&&c.driveStatus!=="uploaded"&&
+            c.localSource!=="import";
+        }).length;
+        localCacheMessage="<strong>本機暫存：搵返 "+restored+" 段片段。</strong>"+
+          (waiting
+            ? "其中 "+waiting+" 段未上載 Drive，查完 Drive 清單就會自動重試上載，唔使人手撳。"
+            : "全部已經標記為已備份，唔會重複上載。");
+        setSyncStatus("<strong>由本機暫存搵返 "+restored+" 段片段。</strong>"+
+          (waiting?"未上載嗰啲查完 Drive 清單就會自動重試上載。":""));
+      }
+      updateLocalCacheUI();
+      renderClips();
+      return restored;
+    }).catch(function(err){
+      localCacheAvailable=false;
+      updateLocalCacheUI();
+      return 0;
+    });
+  }
+  /* 還原咗嘅未上載片段自動重試上載（匯入備份包嗰啲唔自動送，
+     免得同 Drive 原有嗰份重複；同檔名去重，送過都唔會出兩份） */
+  function retryRestoredUploads(){
+    if(!driveEndpoint) return;
+    clips.forEach(function(c){
+      if(c.restoredLocal&&c.blob&&!c.deleted&&
+         c.driveStatus!=="uploaded"&&c.localSource!=="import"){
+        uploadClip(c);
+      }
+    });
+  }
+
   function setSyncStatus(html){ var el=$("syncStatus"); if(el) el.innerHTML=html; }
   function updateDriveUI(){
     var keep=$("driveKeepBtn");
@@ -1691,7 +2028,7 @@
       var st3=$("driveStatus"); st3.classList.add("bad");
       st3.innerHTML="<strong>Google Drive 連唔到</strong>（"+
         escapeHtml(err&&err.message?err.message:String(err))+
-        "）。檢查網絡，撳呢行重試；錄好未上載嘅片段只留喺呢頁，唔好 refresh。";
+        "）。檢查網絡，撳呢行重試"+(unuploadedLocalNote()?"；"+unuploadedLocalNote():"")+"。";
       return false;
     });
   }
@@ -1765,7 +2102,7 @@
         /* 手機片大，成段 base64 一次過送，舊版接口解碼會爆呢句。
            講明要更新部署，唔好俾人以為係網絡或者自己錄錯。 */
         var friendly=/無法將字.*解碼|Cannot decode string/i.test(rawError)
-          ? "Drive 接口解唔到碼（"+rawError+"）。呢頁而家所有檔案一律分段上載；如果仲出呢句，望錄影版底行接口版本：冇 v3 或以上，即係部署未更新到呢頁用緊嗰條 link（開頭 AKfycbzK3fuk…），檢查部署同重新部署新版本。唔好 refresh 呢頁，段片仲喺度，搞掂返嚟撳「重試上載 Drive」"
+          ? "Drive 接口解唔到碼（"+rawError+"）。呢頁而家所有檔案一律分段上載；如果仲出呢句，望錄影版底行接口版本：冇 v3 或以上，即係部署未更新到呢頁用緊嗰條 link（開頭 AKfycbzK3fuk…），檢查部署同重新部署新版本。段片喺留言記錄標明「本機已暫存」嘅，搞掂之後撳「重試上載 Drive」，或者 refresh 返嚟都會自動重試；未標明已暫存就唔好 refresh"
           : rawError;
         var definite=new Error(friendly);
         definite.definite=true;
@@ -1825,7 +2162,7 @@
         var oldErr=new Error("Drive 接口仲係舊版（回覆冇 v3 版本號），分段上載用唔到，段片未送出。"+
           "請將新版 Apps Script code 貼上取代舊 code，再重新部署「新版本」；"+
           "部署 URL 開頭要同呢頁用緊嗰條一樣（AKfycbzK3fuk…），唔一樣即係改錯部署或者專案。"+
-          "唔好 refresh 呢頁，段片仲喺度，搞掂返嚟撳「重試上載 Drive」");
+          "段片喺留言記錄標明「本機已暫存」嘅，搞掂之後撳「重試上載 Drive」，或者 refresh 返嚟都會自動重試；未標明已暫存就唔好 refresh");
         oldErr.definite=true;
         throw oldErr;
       }
@@ -2066,6 +2403,9 @@
     if(uploadQueue.length&&uploadActive<uploadConcurrency()) pumpUploads();
     clips.slice().forEach(function(c){
       if(!c.blob||c.deleted||c.driveStatus==="uploaded") return;
+      /* 本機暫存寫緊嗰陣唔好搶先上載住，先存好先上載；
+         寫超過 30 秒都未好就照上載，唔好俾暫存擋住備份 */
+      if(c.localCachePending&&Date.now()-(c.localCacheStartedAt||0)<30000) return;
       if(!c.uploadInFlight){
         if(c.driveStatus==="queued"||(c.driveStatus==="not-set"&&!c.backedUp)){
           uploadClip(c);
@@ -2134,6 +2474,9 @@
         })(0);
       }
       clip.driveError=""; clip.uploadAttempts=0;
+      /* 上載成功先喺本機暫存標記已備份兼清走影像；待確認就留住影像，
+         refresh 之後自動再送（同檔名去重，唔會出兩份） */
+      if(clip.localRecordStarted) persistClipLocally(clip);
       renderClips();
       updateReviewUpload();
       if(!pending && !reviewClip && !recording && !counting && !clip.deleted){
@@ -2145,12 +2488,13 @@
     }).catch(function(err){
       clip.driveStatus="failed"; clip.uploadProgress="";
       clip.driveError=err&&err.message?err.message:String(err);
+      if(clip.localRecordStarted) persistClipLocally(clip);
       /* 自動重試排定先 render，個牌先會寫明「自動重試緊」 */
       scheduleUploadRetry(clip,err);
       renderClips();
       updateReviewUpload();
       if(!pending && !reviewClip && !recording && !counting && !clip.deleted){
-        boothStatus.innerHTML="<strong>「"+escapeHtml(clip.name)+"」上載 Drive 失敗。</strong>段片仲喺呢頁，唔好 refresh；檢查網絡，去「留言記錄」撳「重試上載」。";
+        boothStatus.innerHTML="<strong>「"+escapeHtml(clip.name)+"」上載 Drive 失敗。</strong>"+clipRefreshNote(clip)+"；檢查網絡，或者去「留言記錄」撳「重試上載」。";
       }
       return false;
     });
@@ -2179,7 +2523,7 @@
         if(still){
           setSyncStatus("<strong>重試完，仲有 "+still+" 段未確認入到 Drive。</strong>"+
             "檢查網絡，返錄影版撳 Drive 狀態嗰行重試連線；"+
-            "搞掂再撳重試。片段仲喺呢頁，唔好 refresh。");
+            "搞掂再撳重試；"+unuploadedLocalNote()+"。");
         }
         return !still;
       });
@@ -2216,9 +2560,14 @@
           if(existing.remoteFileId!==rc.fileId) changed=true;
           existing.remoteFileId=rc.fileId;
           if(!existing.uploadInFlight){
+            var wasUploaded=existing.driveStatus==="uploaded";
             existing.driveStatus="uploaded";
             if(existing.autoRetryTimer){
               clearTimeout(existing.autoRetryTimer); existing.autoRetryTimer=null;
+            }
+            /* Drive 清單確認咗入咗 Drive：本機暫存標記已備份、清走影像 */
+            if(!wasUploaded&&existing.localRecordStarted){
+              persistClipLocally(existing);
             }
           }
           if(rc.size) existing.size=rc.size;
@@ -2238,6 +2587,14 @@
         }
       });
       driveVerified=true; driveSyncDone=true;
+      /* 第一次同步完，將還原片段同 Drive 片段按錄影時間排返好；
+         之後主持人手排嘅次序唔會再俾同步打亂 */
+      if(initialOrderPending){
+        initialOrderPending=false;
+        clips.sort(function(a,b){
+          return String(a.recordedAt||"").localeCompare(String(b.recordedAt||""));
+        });
+      }
       if(data.version) driveVersion=data.version;
       /* 背景同步唔好即刻重畫清單，費事打斷緊播緊嘅片段 */
       if(opts.background){ if(added||changed) scheduleRenderClips(); }
@@ -2255,10 +2612,11 @@
       return true;
     }).catch(function(err){
       driveVerified=false;
+      initialOrderPending=false;
       if(opts.background){ updatePreloadUI(); return false; }
       setSyncStatus("<strong>同步唔到 Drive，而家確認唔到備份</strong>（"+escapeHtml(err&&err.message?err.message:String(err))+
         "）。檢查網絡再撳「同步 Drive 全部留言」重試；"+
-        "呢部機本身錄嘅片段仲喺呢頁，搞掂之前唔好 refresh。");
+        "呢部機本身錄嘅片段："+(unuploadedLocalNote()||"未上載嘅唔好 refresh，去「留言記錄」重試上載")+"。");
       return false;
     }).then(function(result){
       syncing=false; updateDriveUI();
@@ -2529,8 +2887,11 @@
       name:(guestName.value.trim()||"匿名團友"),
       tag:guestTag.value.trim(),
       prompt:recordingPrompt||prompts[promptIdx],
-      audioOnly:activeMode==="audio"
+      audioOnly:activeMode==="audio",
+      localSource:"recorded", localState:"pending"
     };
+    /* 錄完即刻存入本機暫存，未決定保留之前 refresh／閂頁都搵得返 */
+    persistClipLocally(pending,"pending");
     showReview();
     boothStatus.innerHTML="<strong>錄好啦（"+fmt(duration)+"）。</strong>播嚟聽吓聲啱唔啱；啱就撳「保留，自動上載去 Google Drive」，段片會即刻去 Drive，唔使存落部機。";
     review.scrollIntoView({behavior:"smooth",block:"nearest"});
@@ -2632,13 +2993,24 @@
       prompt:pending.prompt||"", audioOnly:!!pending.audioOnly,
       fromNative:!!pending.fromNative,
       backedUp:false, driveStatus:"not-set",
-      recordedAt:new Date().toISOString(), inMerge:true, size:pending.blob.size
+      recordedAt:pending.recordedAt||new Date().toISOString(),
+      inMerge:true, size:pending.blob.size,
+      clipId:pending.clipId||"", uploadFilename:pending.uploadFilename||"",
+      localSource:pending.localSource||"recorded", localState:"kept",
+      localCached:!!pending.localCached,
+      localRecordStarted:!!pending.localRecordStarted,
+      hasLocalRecord:!!pending.hasLocalRecord,
+      localOpPromise:pending.localOpPromise||null
     };
     ensureUploadMeta(clip);
     clips.push(clip);
     pending=null;
     renderClips();
-    if(driveEndpoint) uploadClip(clip);
+    /* 先存入本機暫存，存好先開始上載 Drive；暫存失敗都照上載，
+       唔好俾本機問題擋住備份去 Drive */
+    persistClipLocally(clip,"kept").then(function(){
+      if(driveEndpoint&&!clip.deleted) uploadClip(clip);
+    });
     return clip;
   }
   function updateReviewButtons(){
@@ -2656,11 +3028,11 @@
     if(c.driveStatus==="uploaded"){
       el.innerHTML="<strong>已自動保留，已經上載去 Google Drive ✓</strong>唔使再做任何嘢，撳「下一位」就錄下一段。";
     }else if(c.driveStatus==="failed"){
-      el.innerHTML="<strong>已自動保留，但上載 Drive 失敗。</strong>段片仲喺呢頁，唔好 refresh；去「留言記錄」撳「重試上載 Drive」。";
+      el.innerHTML="<strong>已自動保留，但上載 Drive 失敗。</strong>"+clipRefreshNote(c)+"；去「留言記錄」撳「重試上載 Drive」。";
     }else if(!driveEndpoint){
-      el.innerHTML="<strong>已自動保留，但 Drive 未連到。</strong>段片只係暫時留喺呢頁，唔好 refresh；檢查網絡之後去「留言記錄」重試上載。";
+      el.innerHTML="<strong>已自動保留，但 Drive 未連到。</strong>"+clipRefreshNote(c)+"；檢查網絡之後去「留言記錄」重試上載。";
     }else if(c.driveStatus==="queued"){
-      el.innerHTML="<strong>已自動保留，即將自動上載 Drive，唔使等其他段上載完。</strong>唔使撳任何掣，唔使等佢上載完，撳「下一位」照錄下一段，幾段會同時上載。";
+      el.innerHTML="<strong>已自動保留，即將自動上載 Drive，唔使等其他段上載完。</strong>"+(c.localCached?"段片已存入本機暫存，refresh 都會自動重試上載。":"")+"唔使撳任何掣，唔使等佢上載完，撳「下一位」照錄下一段，幾段會同時上載。";
     }else{
       el.innerHTML="<strong>已自動保留，上載 Drive 中…"+(c.uploadProgress?"（"+escapeHtml(c.uploadProgress)+"）":"")+"</strong>唔使等佢上載完，撳「下一位」照錄下一段，上載會喺背景繼續。";
     }
@@ -2919,13 +3291,15 @@
     if(i>-1) clips.splice(i,1);
     if(clip.url) URL.revokeObjectURL(clip.url);
     renderClips();
+    /* 本機暫存嗰份都要刪，唔係 refresh 之後會還原返出嚟 */
+    deleteClipLocally(clip);
     requestDriveDelete(clip,callbacks);
   }
 
   $("driveKeepBtn").addEventListener("click",function(){
     if(reviewMode==="kept" && reviewClip){ nextGuest(true); return; }
     if(!pending) return;
-    keepPendingToClip();
+    var keptClip=keepPendingToClip();
     /* 呢段保留咗，下一位用隨機新一條分享問題 */
     randomNextPrompt();
     hideReview();
@@ -2934,7 +3308,7 @@
     document.getElementById("booth").scrollIntoView({behavior:"smooth"});
     var driveNote=driveEndpoint
       ? "段片即刻自動上載去 Google Drive，幾段同時上載、唔使排隊等上一段，唔使等佢上載完先下一位；去「留言記錄」望到「已上載 Drive」先算備份成功。"
-      : "⚠ Drive 未連到，呢段未備份，只係暫時留喺呢頁。檢查網絡之後去「留言記錄」撳「重試上載」；未上載之前唔好 refresh。";
+      : "⚠ Drive 未連到，呢段未備份去 Drive。"+clipRefreshNote(keptClip)+"。檢查網絡之後去「留言記錄」撳「重試上載」都得。";
     if(stream && needsRestart){
       boothStatus.innerHTML="<strong>已保留！</strong>而家有 "+clips.length+" 段留言。"+driveNote+(activeMode==="audio"?"咪高峰":"鏡頭")+"自動重開緊…";
       restartStream().then(function(ok){
@@ -2974,6 +3348,8 @@
     if(!pending) return;
     /* 重錄唔轉題目：保留返原本嗰條分享問題 */
     restorePrompt(pending.prompt);
+    /* 重錄即係唔要呢段：本機暫存嗰份一齊刪，唔好 refresh 還原返 */
+    deleteClipLocally(pending);
     URL.revokeObjectURL(pending.url);
     pending=null;
     hideReview();
@@ -2996,6 +3372,15 @@
       reviewClip.uploadFilename="團慶留言-"+stampNow()+"-"+
         safeFileName(reviewClip.name)+"-"+reviewClip.clipId.slice(-6)+
         "."+extOf(reviewClip.mime);
+    }
+    /* 改名跟埋入本機暫存，refresh 還原返嚟都係新名同新檔名；
+       打字停低先寫，唔好每個字都重寫一次暫存記錄 */
+    if(reviewClip.localRecordStarted){
+      var renaming=reviewClip;
+      clearTimeout(renaming.renamePersistTimer);
+      renaming.renamePersistTimer=setTimeout(function(){
+        persistClipLocally(renaming);
+      },600);
     }
     renderClips();
   });
@@ -3128,6 +3513,12 @@
       if(c.backedUp){
         meta.appendChild(document.createTextNode("　·　已下載後備"));
       }
+      if(c.driveStatus!=="uploaded"&&c.blob){
+        meta.appendChild(document.createTextNode(
+          c.localCached?"　·　本機已暫存（refresh 都搵得返）"
+          :c.localCachePending?"　·　本機暫存中…"
+          :c.localCacheError?"　·　本機暫存失敗（唔好 refresh）":""));
+      }
       if(c.driveStatus==="failed"&&c.driveError){
         meta.appendChild(document.createTextNode("（"+c.driveError+"）"));
       }
@@ -3160,6 +3551,7 @@
       }
       mkBtn(c.inMerge===false?"唔入合併版（撳嚟加入）":"入合併版 ✓（撳嚟剔走）",function(){
         c.inMerge=(c.inMerge===false);
+        if(c.localRecordStarted) persistClipLocally(c);
         renderClips();
       });
       mkBtn("下載備份呢段（後備）",function(){
@@ -3254,19 +3646,23 @@
     clipSummary.textContent=clips.length
       ? "而家顯示 "+clips.length+" 段留言，總長度約 "+fmt(totalSec)+"，共 "+fmtMB(totalBytes)+"。"+
         "已上載 Drive "+uploaded+" 段"+
-        (pendingDrive?"，上載中／待確認 "+pendingDrive+" 段（未確認入到 Drive，唔好 refresh）":"")+
-        (failedDrive?"，未上載成功 "+failedDrive+" 段（唔好 refresh，撳重試上載）":"")+
-        (!notInDrive?"，全部已經喺 Drive，refresh 都唔怕":"")+"。"
+        (pendingDrive?"，上載中／待確認 "+pendingDrive+" 段":"")+
+        (failedDrive?"，未上載成功 "+failedDrive+" 段":"")+
+        (notInDrive?"；"+(unuploadedLocalNote()||"未上載嘅唔好 refresh，撳重試上載"):"，全部已經喺 Drive，refresh 都唔怕")+"。"
       : "而家有 0 段留言。設定好 Drive 之後撳「同步 Drive 全部留言」，兩部機錄嘅都會出現喺呢度。";
     $("homeNote").textContent=clips.length
       ? "而家有 "+clips.length+" 段留言，已上載 Drive "+uploaded+" 段"+
-        (notInDrive?"，其中 "+notInDrive+" 段未確認入到 Drive（去「更多設定 → 留言記錄」重試，唔好 refresh）":"")+"。"
+        (notInDrive?"，其中 "+notInDrive+" 段未確認入到 Drive（"+(unuploadedLocalNote()||"唔好 refresh")+"；去「更多設定 → 留言記錄」都重試到）":"")+"。"
       : "";
   }
   function move(i,dir){
     var j=i+dir;
     if(j<0||j>=clips.length) return;
     var t=clips[i]; clips[i]=clips[j]; clips[j]=t;
+    clips.forEach(function(c,idx){
+      c.localOrder=idx;
+      if(c.localRecordStarted) persistClipLocally(c);
+    });
     renderClips();
   }
 
@@ -3285,10 +3681,13 @@
           name:f.name.replace(/\.[^.]+$/,""),tag:"",prompt:"",audioOnly:isAudio,
           backedUp:true,driveStatus:"not-set",recordedAt:new Date().toISOString(),
           inMerge:true,size:f.size};
+        clip.localSource="file"; clip.localState="kept";
         clips.push(clip);
         renderClips();
-        /* 加入已有檔案一樣自動上載 Drive，唔使再人手撳重試 */
-        if(driveEndpoint) uploadClip(clip);
+        /* 加入已有檔案一樣先存本機暫存、再自動上載 Drive */
+        persistClipLocally(clip,"kept").then(function(){
+          if(driveEndpoint&&!clip.deleted) uploadClip(clip);
+        });
       });
       probe.addEventListener("error",function(){ URL.revokeObjectURL(url); });
       probe.src=url;
@@ -3298,9 +3697,11 @@
   window.addEventListener("beforeunload",function(e){
     /* 全部上載咗 Drive（或者下載咗後備）就唔使警告 */
     var unbacked=clips.some(function(c){
-      return c.driveStatus!=="uploaded"&&!c.backedUp;
+      return c.driveStatus!=="uploaded"&&!c.backedUp&&!c.localCached;
     });
-    if(unbacked||pending){ e.preventDefault(); e.returnValue=""; }
+    if(unbacked||(pending&&!pending.localCached)){
+      e.preventDefault(); e.returnValue="";
+    }
   });
 
   /* ---------- 全部備份包（.zip）：下載一次，refresh／換機匯入返 ---------- */
@@ -3520,12 +3921,17 @@
           var durP=meta.duration?Promise.resolve(meta.duration):probeDuration(blob,audioOnly);
           return durP.then(function(duration){
             clipSeq++;
-            clips.push({id:clipSeq,blob:blob,url:URL.createObjectURL(blob),mime:mime,
+            var imported={id:clipSeq,blob:blob,url:URL.createObjectURL(blob),mime:mime,
               duration:duration,
               name:meta.name||item.entry.name.split("/").pop().replace(/\.[^.]+$/,""),
               tag:meta.tag||"",prompt:meta.prompt||"",audioOnly:audioOnly,
               backedUp:true,driveStatus:"not-set",recordedAt:new Date().toISOString(),
-              inMerge:true,size:blob.size});
+              inMerge:true,size:blob.size,
+              localSource:"import",localState:"kept"};
+            clips.push(imported);
+            /* 匯入嘅片段都存入本機暫存，refresh 之後仲喺度合併到；
+               唔自動上載，免得同 Drive 原有嗰份重複 */
+            persistClipLocally(imported,"kept");
             added++;
           });
         });
@@ -4359,11 +4765,18 @@
   renderClips();
   applyNativePrimary(likelyNativePrimary);
   checkDevicesOnLoad();
-  /* 開頁即自動同步 Drive 清單，同步完背景 download 晒全部片段，
-     唔使等撳入記錄版或者合併先開始載 */
-  if(driveEndpoint){
-    setTimeout(function(){ syncFromDrive({background:true}); },600);
-  }
+  updateLocalCacheUI();
+  /* 開頁先搵返本機暫存未上載嘅片段，再同步 Drive 清單：
+     已經入咗 Drive 嘅會標記已備份、唔重複上載；未入嘅自動重試上載。
+     同步完背景 download 晒全部片段，唔使等撳入記錄版先開始載 */
+  restoreLocalClips().then(function(){
+    if(!driveEndpoint){ retryRestoredUploads(); return; }
+    return syncFromDrive({background:true}).then(function(){
+      retryRestoredUploads();
+    },function(){
+      retryRestoredUploads();
+    });
+  });
 })();
 </script>
 
