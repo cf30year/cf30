@@ -662,6 +662,14 @@
   .download-card{max-width:560px;margin:0 auto;text-align:center}
   .download-card video{width:100%;border-radius:6px;background:#000;display:block;margin:14px 0}
   .download-card .btn{min-height:60px;font-size:1.1rem}
+  .download-eta{margin:16px auto 0;text-align:center}
+  .download-eta .eta-pct{
+    display:block;font-family:"Noto Serif TC",serif;font-weight:900;color:var(--red);
+    font-size:clamp(2.6rem,12vw,3.6rem);line-height:1.05;font-variant-numeric:tabular-nums;
+  }
+  .download-eta .eta-text{display:block;margin-top:6px;font-weight:900;font-size:1.08rem}
+  .download-eta .eta-sub{display:block;margin-top:2px;color:var(--muted);font-weight:700;font-size:.92rem}
+  .download-card .progress{height:16px;margin-top:14px}
   .progress>i.waiting{width:40%!important;animation:dlwait 1.4s ease-in-out infinite alternate}
   @keyframes dlwait{from{margin-left:0}to{margin-left:60%}}
   @media (prefers-reduced-motion:reduce){.progress>i.waiting{animation:none}}
@@ -883,7 +891,13 @@
     <div class="card download-card">
       <h2 style="justify-content:center">您的團慶留言</h2>
       <p class="sub" id="downloadSub" style="margin:0 auto">正在載入您的影片，請稍候…</p>
-      <div class="progress" aria-hidden="true"><i id="downloadFill"></i></div>
+      <p class="download-eta" id="downloadEta">
+        <span class="eta-sub">已完成約</span>
+        <span class="eta-pct" id="downloadPct">0%</span>
+        <span class="eta-text" id="downloadEtaText">正在計算預計等候時間…</span>
+        <span class="eta-sub" id="downloadEtaSub"></span>
+      </p>
+      <div class="progress" role="progressbar" aria-label="影片製作及載入進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="downloadBar"><i id="downloadFill"></i></div>
       <video id="downloadVideo" controls playsinline class="hidden"></video>
       <div class="btn-row hidden" id="downloadActions">
         <button type="button" class="btn btn-mustard" id="downloadSaveBtn">儲存影片</button>
@@ -4266,14 +4280,20 @@
   }
   var currentQrToken=null;
   function showFrameQr(clip,frame,token,prep){
-    var url=PUBLIC_PAGE_URL+"#download="+token;
+    /* 將確認嗰刻嘅進度同預計等候秒數寫入 QR code，手機掃完
+       一開頁就出到「已完成約幾多 %、預計等幾耐」，唔使估估吓 */
+    var pct=framedProgress(prep), eta=framedEtaSeconds(prep);
+    var url=PUBLIC_PAGE_URL+"#download="+token+
+      "&p="+pct+(eta!==null?"&eta="+Math.round(eta):"")+"&t="+Date.now();
     currentQrToken=token;
     $("framePickBody").classList.add("hidden");
     $("frameQrBody").classList.remove("hidden");
     var ready=prep&&prep.stage==="ready";
     $("qrSub").textContent="「"+clip.name+"」的"+frame.name+"（"+frame.sizeLabel+"）"+
       (ready?"已經製作完成。請用自己的手機掃描下面的 QR code，下載加了相框的影片。"
-            :"正在製作中。請即刻用自己的手機掃描下面的 QR code，在手機保持該頁開啟等候；製作完成後會自動顯示下載按鈕，無須在此等候。");
+            :"正在製作中，已完成約 "+pct+"%"+
+              (eta!==null?"，預計還需等候"+fmtWait(eta):"")+
+              "。請即刻用自己的手機掃描下面的 QR code，手機頁會顯示進度同預計等候時間；製作完成後會自動顯示下載按鈕，無須在此等候。");
     $("qrNote").textContent=ready?"":"掃描後便可按「下一位」，背景製作不會中斷。";
     var box=$("qrCode");
     box.innerHTML="";
@@ -4351,6 +4371,7 @@
     if(!prep.token) prep.token=makeDownloadToken();
     prep.filename="相框版-"+safeFileName(clip.name)+"-"+frame.id+"-"+stampNow()+".mp4";
     prep.stage="uploading";
+    prep.uploadStartedAt=Date.now();
     prep.uploadDone=0; prep.uploadTotal=0;
     if(prep.uiUpdate) prep.uiUpdate();
     return uploadBlobToDrive(prep.blob,{
@@ -4393,6 +4414,7 @@
       clip:clip, frame:frame, stage:"composing",
       composeP:0, uploadDone:0, uploadTotal:0,
       blob:null, token:null, filename:"",
+      startedAt:Date.now(), composeStartedAt:Date.now(), uploadStartedAt:0,
       cancelled:false, consumed:false, orphanDeleted:false,
       error:null, uiUpdate:null, promise:null
     };
@@ -4446,26 +4468,95 @@
      合成／上載喺背景繼續（失敗自動重試，唔換 token），參加者
      喺自己手機等，整好自動下載。prep 一經確認就同 framePrep
      分家，撳「下一位」／下一位揀相框都唔會取消到佢。 */
+  /* ---------- 進度同預計等候時間 ----------
+     參加者掃完 QR 喺手機等，唔知要等幾耐最令人心慌，所以
+     iPad 同手機兩邊都出「已完成約幾多 %＋預計仲要等幾耐」。
+     百分比按真進度計：合成佔頭四成、上載佔之後五成半、
+     確認送達佔尾段；預計時間用實測速度推算（合成睇已做
+     幾多、上載睇每秒送到幾多段），未有實測就用保守估計，
+     寧願預多唔好預少。確認嗰刻將百分比同預計秒數寫入 QR
+     code 網址，手機一開頁就出到，唔使等後台回覆。 */
+  function fmtWait(sec){
+    sec=Math.max(5,Math.ceil(sec/5)*5);
+    if(sec<60) return "約 "+sec+" 秒";
+    var m=Math.floor(sec/60), s=sec%60;
+    return s?"約 "+m+" 分 "+s+" 秒":"約 "+m+" 分鐘";
+  }
+  function framedEstBytes(prep){
+    if(prep.blob&&prep.blob.size) return prep.blob.size;
+    var dur=(prep.clip&&prep.clip.duration)||15;
+    return dur*((prep.frame?prep.frame.bitrate:2000000)+128000)/8*0.9;
+  }
+  function framedProgress(prep){
+    if(!prep) return 0;
+    if(prep.stage==="ready") return 100;
+    if(prep.stage==="confirming") return 96;
+    if(prep.stage==="uploading"){
+      return prep.uploadTotal
+        ? Math.round(40+55*prep.uploadDone/prep.uploadTotal) : 42;
+    }
+    if(prep.blob) return 40;
+    return Math.round(40*Math.min(1,prep.composeP||0));
+  }
+  function framedEtaSeconds(prep){
+    if(!prep||prep.stage==="ready") return 0;
+    if(prep.stage==="failed"||prep.stage==="cancelled") return null;
+    var estBytes=framedEstBytes(prep);
+    var assembleEst=Math.min(18,5+(estBytes/1048576)*1.2);
+    var defaultSpeed=320*1024; /* 未實測到上載速度之前嘅保守估計 */
+    if(prep.stage==="confirming") return 8;
+    if(prep.stage==="uploading"){
+      var total=prep.uploadTotal||Math.max(1,Math.ceil(estBytes/DRIVE_CHUNK_BYTES));
+      var remainBytes=Math.max(0,(total-prep.uploadDone))*DRIVE_CHUNK_BYTES;
+      var speed=defaultSpeed;
+      var elapsed=(Date.now()-(prep.uploadStartedAt||Date.now()))/1000;
+      if(prep.uploadDone>=2&&elapsed>2){
+        speed=prep.uploadDone*DRIVE_CHUNK_BYTES/elapsed;
+        speed=Math.max(60*1024,Math.min(3*1048576,speed));
+      }
+      return remainBytes/speed+assembleEst;
+    }
+    /* 合成中：已做嘅比例推算仲要幾耐，未有進度就估約等於片長 */
+    var dur=(prep.clip&&prep.clip.duration)||15;
+    var composeRemain;
+    var composeElapsed=(Date.now()-(prep.composeStartedAt||prep.startedAt||Date.now()))/1000;
+    if(prep.composeP>=0.05&&composeElapsed>1){
+      composeRemain=composeElapsed*(1-prep.composeP)/prep.composeP;
+      composeRemain=Math.min(composeRemain,dur*2+15);
+    }else{
+      composeRemain=Math.max(2,dur*0.85+2-composeElapsed);
+    }
+    return composeRemain+estBytes/defaultSpeed+assembleEst;
+  }
   function paintQrNote(prep){
     if(!prep||prep.token!==currentQrToken) return;
     var note=$("qrNote");
     if(prep.stage==="ready"){
-      note.textContent="加框版已經製作完成，參加者手機頁會自動顯示下載按鈕。";
-    }else if(prep.stage==="composing"){
-      note.textContent="背景合成中（"+Math.round((prep.composeP||0)*100)+
-        "%）…掃描後便可按「下一位」，製作不會中斷。";
-    }else if(prep.stage==="uploading"){
-      note.textContent="背景上載中"+(prep.uploadTotal?"（"+prep.uploadDone+"/"+prep.uploadTotal+" 段）":"")+
-        "…掃描後便可按「下一位」，上載不會中斷。";
-    }else if(prep.stage==="confirming"){
-      note.textContent="正在確認加框版已送達…掃描後便可按「下一位」。";
-    }else if(prep.stage==="failed"){
-      note.textContent="背景製作暫時失敗，正在自動重試，請保持此頁開啟；參加者手機頁會繼續等候。";
+      note.textContent="加框版已經製作完成（100%），參加者手機頁會自動顯示下載按鈕。";
+      return;
     }
+    if(prep.stage==="failed"){
+      note.textContent="背景製作暫時失敗，正在自動重試，請保持此頁開啟；參加者手機頁會繼續等候。";
+      return;
+    }
+    var pct=framedProgress(prep), eta=framedEtaSeconds(prep);
+    var detail=prep.stage==="composing"
+      ? "合成中"
+      : prep.stage==="uploading"
+        ? "上載中"+(prep.uploadTotal?"（"+prep.uploadDone+"/"+prep.uploadTotal+" 段）":"")
+        : "確認送達中";
+    note.textContent="背景製作中（"+detail+"）：已完成約 "+pct+"%"+
+      (eta!==null?"，預計還需等候"+fmtWait(eta):"")+
+      "。參加者手機頁會顯示進度；掃描後便可按「下一位」，製作不會中斷。";
   }
   async function monitorConfirmedPrep(prep){
     prep.uiUpdate=function(){ paintQrNote(prep); };
     paintQrNote(prep);
+    /* 預計時間要逐秒倒數，唔好等有新進度先更新 */
+    var etaTicker=setInterval(function(){
+      if(prep.stage==="ready"){ clearInterval(etaTicker); return; }
+      paintQrNote(prep);
+    },1000);
     await prep.promise;
     var attempts=0;
     while(prep.stage!=="ready"&&attempts<6){
@@ -4474,7 +4565,8 @@
       await new Promise(function(r){ setTimeout(r,Math.min(20000,3000*attempts)); });
       try{
         if(!prep.blob){
-          prep.stage="composing"; prep.composeP=0; paintQrNote(prep);
+          prep.stage="composing"; prep.composeP=0;
+          prep.composeStartedAt=Date.now(); paintQrNote(prep);
           var onCompose=function(p){ prep.composeP=p; paintQrNote(prep); };
           try{
             prep.blob=await compositeFramedFast(prep.clip,prep.frame,onCompose,prep);
@@ -4493,6 +4585,8 @@
       }
       paintQrNote(prep);
     }
+    clearInterval(etaTicker);
+    paintQrNote(prep);
     if(prep.stage!=="ready"&&prep.token===currentQrToken){
       $("qrNote").textContent="背景製作多次重試仍未成功（"+
         (prep.error&&prep.error.message?prep.error.message:"未知錯誤")+
@@ -4566,13 +4660,67 @@
     document.body.classList.add("download-mode");
     switchView("download");
     var sub=$("downloadSub"), status=$("downloadStatus"), fill=$("downloadFill");
+    var pctEl=$("downloadPct"), etaText=$("downloadEtaText"),
+        etaSub=$("downloadEtaSub"), bar=$("downloadBar");
     var clipId="framed-"+token;
     /* QR code 係合成／上載完成之前就出：呢頁要耐心等，
        每 5 秒查一次，整好即刻自動載入俾佢下載，唔使重新掃。
-       等候上限 12 分鐘；網絡一時唔通都照重試，唔好即刻彈錯。 */
+       等候上限 12 分鐘；網絡一時唔通都照重試，唔好即刻彈錯。
+       進度同預計時間：QR code 網址帶住確認嗰刻 iPad 嘅真進度
+       （p）同預計等候秒數（eta），呢頁由嗰度開始逐秒推算，
+       出「已完成約幾多 %、預計仲要等幾耐」；製作完成之後
+       載入到手機嗰段就係真下載進度。成條進度分兩段：
+       製作佔頭七成、載入手機佔尾三成，百分比唔會倒退。 */
     var waitStartedAt=Date.now(), MAX_WAIT_MS=12*60*1000;
-    fill.classList.add("waiting");
-    sub.textContent="您的相框版影片正在製作中，請保持此頁開啟等候；製作完成後會自動顯示下載按鈕，無須重新掃描。";
+    function hashNum(name){
+      var m=new RegExp("(?:^#|&)"+name+"=([0-9]+)").exec(location.hash||"");
+      return m?parseInt(m[1],10):null;
+    }
+    var startPct=hashNum("p"), etaTotal=hashNum("eta"), qrAt=hashNum("t");
+    if(startPct===null||startPct<0||startPct>100) startPct=5;
+    if(etaTotal===null||etaTotal<0||etaTotal>900) etaTotal=45;
+    /* 掃碼同開頁都要時間：由 QR code 出嗰刻起計，唔好由開頁
+       嗰刻重新倒數；兩部機時鐘差太遠就唔用，照由開頁計 */
+    var scanDelay=0;
+    if(qrAt){
+      var d=(Date.now()-qrAt)/1000;
+      if(d>0&&d<600) scanDelay=d;
+    }
+    var shownPct=0;
+    function paintProgress(pct,main,subText){
+      pct=Math.max(shownPct,Math.min(100,Math.round(pct)));
+      shownPct=pct;
+      pctEl.textContent=pct+"%";
+      fill.style.width=pct+"%";
+      bar.setAttribute("aria-valuenow",String(pct));
+      if(main!==null) etaText.textContent=main;
+      if(subText!==null) etaSub.textContent=subText;
+    }
+    sub.textContent="您的相框版影片正在製作中，請保持此頁開啟等候；製作完成後會自動載入並顯示下載按鈕，無須重新掃描。";
+    function paintWaiting(){
+      var elapsed=scanDelay+(Date.now()-waitStartedAt)/1000;
+      var remain=etaTotal-elapsed;
+      var base=startPct*0.7;
+      var pct;
+      if(etaTotal<=0){
+        pct=70;
+      }else{
+        /* 越接近預計完成時間行得越慢，過咗預計時間就慢慢爬，
+           唔會未整好就跳到完成，亦唔會停喺度唔郁 */
+        var frac=1-Math.exp(-elapsed/(etaTotal*0.5));
+        pct=base+(70-base)*frac;
+        if(remain<0) pct=Math.min(74,pct+Math.min(4,-remain/30));
+      }
+      paintProgress(pct,
+        etaTotal<=0
+          ? "製作完成，正在載入到您的手機…"
+          : remain>3
+            ? "預計還需等候"+fmtWait(remain)
+            : "即將製作完成，正在作最後確認…",
+        "已等候 "+Math.round(elapsed)+" 秒 · 預計時間按現場網絡速度推算，可能有出入");
+    }
+    paintWaiting();
+    var waitTicker=setInterval(paintWaiting,500);
     function findClip(){
       return getJsonFromDrive({action:"list"},30000,true).then(function(data){
         var found=null;
@@ -4586,22 +4734,32 @@
         if(waited>=MAX_WAIT_MS){
           throw new Error("等候逾時，影片仍未製作完成。請檢查網絡後重新掃描 QR code，或聯絡工作人員。");
         }
-        var secs=Math.round(waited/1000);
-        sub.textContent="您的相框版影片正在製作中，請保持此頁開啟等候（已等候 "+
-          secs+" 秒）；製作完成後會自動顯示下載按鈕，無須重新掃描。";
         return new Promise(function(r){ setTimeout(r,5000); }).then(findClip);
       });
     }
     findClip().then(function(rc){
-      fill.classList.remove("waiting");
-      sub.textContent="「"+(rc.name||"團慶留言")+"」的相框版影片正在載入…";
+      clearInterval(waitTicker);
+      sub.textContent="「"+(rc.name||"團慶留言")+"」的相框版影片已製作完成，正在載入到您的手機…";
+      paintProgress(70,"製作完成，正在載入到您的手機…",
+        rc.size?"影片大小約 "+fmtMB(rc.size):"");
       var fake={
         remoteFileId:rc.fileId,size:rc.size||0,
         mime:rc.mimeType||"video/mp4",fetchBytes:0,fetchTotal:rc.size||0
       };
+      var dlStartedAt=Date.now();
       var timer=setInterval(function(){
         if(fake.fetchTotal){
-          fill.style.width=Math.min(99,Math.round(fake.fetchBytes/fake.fetchTotal*100))+"%";
+          var frac=Math.min(1,fake.fetchBytes/fake.fetchTotal);
+          var pct=70+30*frac;
+          var elapsed=(Date.now()-dlStartedAt)/1000;
+          var eta=null;
+          if(fake.fetchBytes>0&&elapsed>2&&frac<1){
+            eta=(fake.fetchTotal-fake.fetchBytes)/(fake.fetchBytes/elapsed);
+          }
+          paintProgress(Math.min(99,pct),
+            "正在載入到您的手機"+
+              (eta!==null?"，預計還需等候"+fmtWait(eta):"…"),
+            "已載入 "+fmtMB(fake.fetchBytes)+" / "+fmtMB(fake.fetchTotal));
         }
       },300);
       return downloadRemoteChunked(fake).catch(function(err){
@@ -4609,7 +4767,7 @@
         throw err;
       }).then(function(result){
         clearInterval(timer);
-        fill.style.width="100%";
+        paintProgress(100,"完成！請按「儲存影片」","");
         var blob=result.blob;
         var url=URL.createObjectURL(blob);
         var vid=$("downloadVideo");
@@ -4636,8 +4794,9 @@
         throw err;
       });
     }).catch(function(err){
-      fill.classList.remove("waiting");
-      fill.style.width="0%";
+      clearInterval(waitTicker);
+      etaText.textContent="未能載入影片";
+      etaSub.textContent="";
       sub.innerHTML="<strong>未能載入影片</strong>（"+
         escapeHtml(err&&err.message?err.message:String(err))+
         "）。請檢查網絡，重新掃描 QR code 再試；如仍未能載入，請聯絡工作人員。";
