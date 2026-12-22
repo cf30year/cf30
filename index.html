@@ -832,11 +832,12 @@
           <video id="reviewVideo" controls playsinline></video>
           <audio id="reviewAudio" controls class="hidden"></audio>
           <p class="status" id="reviewDiag" aria-live="polite"></p>
-          <div class="btn-row" style="margin-top:12px">
+          <!-- 相框流程暫時停用：呢行按鈕收埋，恢復時刪走 hidden 就得 -->
+          <div class="btn-row hidden" style="margin-top:12px">
             <button type="button" class="btn btn-mustard" id="frameBtn" style="min-height:60px;font-size:1.12rem">揀相框，攞 QR code 下載</button>
           </div>
-          <div class="btn-row" style="margin-top:10px">
-            <button type="button" class="btn btn-teal" id="driveKeepBtn">保留留言</button>
+          <div class="btn-row" style="margin-top:12px">
+            <button type="button" class="btn btn-mustard" id="driveKeepBtn" style="min-height:60px;font-size:1.12rem">保留留言</button>
             <button type="button" class="btn btn-outline" id="retakeBtn">不要，重新錄製</button>
           </div>
           <p class="native-hint" id="reviewHint">片段會自動保留，備份也會自動進行，無須再按保留。</p>
@@ -1037,8 +1038,6 @@
           <li>工作人員會協助您開始錄影，您無須按任何按鈕</li>
           <li>請送上一句祝福，或回答螢幕上的問題</li>
           <li>最多說 15 秒，一句便足夠，無須長篇大論</li>
-          <li>錄完後揀一個相框：IG Story 直式或 16:9 橫式，共四款</li>
-          <li>揀好相框後即刻用自己的手機掃描 QR code，在手機等候便可；影片製作完成後會自動顯示下載按鈕，無須企在留言機前等候</li>
           <li>說完後放下聽筒，說聲謝謝便可以</li>
           <li>如說錯了也不要緊，請告訴工作人員重新錄製一次</li>
         </ol>
@@ -1108,12 +1107,10 @@
         </ul>
       </div>
       <div class="guide-card">
-        <h3>相框與 QR code</h3>
+        <h3>相框與 QR code（暫時停用）</h3>
         <ul>
-          <li>錄完後按「揀相框，攞 QR code 下載」：四款相框，IG Story 直式兩款、16:9 橫式兩款。參加者揀緊相框時，系統已在背景合成並上載揀中那款的加框版；按「確認相框」即刻顯示 QR code，不用等合成或上載完成。參加者掃完在自己手機等候，製作完成後手機頁會自動顯示下載按鈕；工作人員等參加者掃完便可按「下一位」，背景製作不會中斷。</li>
-          <li>參加者用自己手機掃 QR code，只會開啟自己那段加框版的下載頁；請提醒參加者保持該頁開啟，不要關閉。如背景製作或上載失敗，系統會自動重試；原版片段仍已保留及備份。</li>
-          <li>加框版為 720p 高清（直式 720×1280、橫式 1280×720），出 IG Story 已足夠，合成與上載快很多。如背景製作失敗，系統會自動重試；片段原版仍已保留及備份，可先按「下一位」，稍後在「留言記錄」按該段的「相框／QR code」補做，並請參加者重新掃描新的 QR code。</li>
-          <li>加框版會另存一份至 Drive「團慶留言」資料夾（檔名以「相框版」開頭），不會加入留言記錄清單，也不會加入合併版。</li>
+          <li>相框選擇同 QR code 下載暫時停用：參加者錄完後，片段會自動保留及備份，工作人員按「下一位，繼續錄製」便可，無須揀相框，也無須掃描任何 QR code。</li>
+          <li>參加者指引已同步更新，不會再提及揀相框或掃描 QR code。</li>
         </ul>
       </div>
       <div class="guide-card">
@@ -1156,6 +1153,11 @@
 (function(){
   "use strict";
   var $ = function(id){ return document.getElementById(id); };
+
+  /* 相框流程暫時停用（2026-12-23 團慶當日決定）：參加者錄完直接保留／下一位，
+     唔再揀相框、唔出 QR code。相框合成、QR code 同下載頁嘅 code 全部保留，
+     日後想恢復，改返做 true，再刪走錄影頁相框按鈕行嘅 hidden 就得。 */
+  var FRAME_FLOW_ENABLED=false;
 
   var preview=$("preview"), camPlaceholder=$("camPlaceholder"), camBtn=$("camBtn"),
       audioBtn=$("audioBtn"), audioPlaceholder=$("audioPlaceholder"),
@@ -1253,6 +1255,7 @@
 
   /* ---------- 分版切換 ---------- */
   function switchView(name){
+    if(!FRAME_FLOW_ENABLED && name==="framepick") name="booth";
     if((recording||counting) && name!=="booth"){
       boothStatus.innerHTML="<strong>正在錄影，請勿切換頁面。</strong>說完後請先按停止。";
       return;
@@ -3198,7 +3201,7 @@
     /* 錄完即刻存入本機暫存，未決定保留之前 refresh／閂頁都搵得返 */
     persistClipLocally(pending,"pending");
     showReview();
-    boothStatus.innerHTML="<strong>錄製完成（"+fmt(duration)+"）。</strong>請播放並聆聽聲音是否正確；如正確，請按「揀相框，攞 QR code 下載」。";
+    boothStatus.innerHTML="<strong>錄製完成（"+fmt(duration)+"）。</strong>請播放並聆聽聲音是否正確；如正確，請按「保留留言」。";
     review.scrollIntoView({behavior:"smooth",block:"nearest"});
     verifyRecording(pending);
   }
@@ -3768,7 +3771,7 @@
       var longNote=(duration && duration>Number(maxSecSel.value)+5)
         ? "這段長於所設定的最長秒數，仍會保留；請提醒下一位說得簡短一點。" : "";
       boothStatus.innerHTML="<strong>錄製完成"+(duration?"（"+fmt(duration)+"）":"")+
-        "，已自動保留，正在備份。</strong>請播放確認聲音和畫面是否正確；如正確，請按「揀相框，攞 QR code 下載」；如不正確，請按「不要這段，刪除並重新錄製」。"+longNote;
+        "，已自動保留，正在備份。</strong>請播放確認聲音和畫面是否正確；如正確，請按「下一位，繼續錄製」；如不正確，請按「不要這段，刪除並重新錄製」。"+longNote;
       review.scrollIntoView({behavior:"smooth",block:"nearest"});
     }
     probe.addEventListener("loadedmetadata",function(){
@@ -3921,6 +3924,7 @@
     });
   }
   function openFramePicker(clip,returnView){
+    if(!FRAME_FLOW_ENABLED) return; /* 相框流程暫時停用，code 保留待恢復 */
     if(!clip||!clip.blob) return;
     frameClip=clip;
     frameReturnView=returnView||"booth";
@@ -4899,7 +4903,7 @@
             escapeHtml(err&&err.message?err.message:String(err))+"）。");
         });
       });
-      mkBtn(c.framedToken?"相框／QR code（已製作，可再揀）":"相框／QR code",function(){
+      if(FRAME_FLOW_ENABLED) mkBtn(c.framedToken?"相框／QR code（已製作，可再揀）":"相框／QR code",function(){
         var clip=c;
         var go=function(){ openFramePicker(clip,"clips"); };
         if(clip.blob) go();
